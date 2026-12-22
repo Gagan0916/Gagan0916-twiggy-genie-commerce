@@ -1,12 +1,153 @@
 import re
+import time
+from datetime import datetime, timedelta, timezone
+from groups import active_group
 from planner import plan
-from commerce import tools, run, restaurants, dishes, allergy, check
+from commerce import tools, run, restaurants, dishes, allergy, check, contains_allergen
+
+IST = timezone(timedelta(hours=5, minutes=30))
+MEALS = {
+    "breakfast": ("idli", "dosa", "vada", "upma", "paratha", "khichdi"),
+    "lunch": ("thali", "biryani", "paneer", "rice", "bowl", "bhature"),
+    "snack": ("puri", "roll", "pav", "chaat", "dabeli", "brownie"),
+    "dinner": ("biryani", "paneer", "chicken", "noodles", "dal", "curry"),
+    "late-night": ("noodles", "roll", "dosa", "brownie", "jamun", "fried rice"),
+}
+
+
+def meal_at(hour):
+    if 6 <= hour < 11:
+        return "breakfast"
+    if 11 <= hour < 16:
+        return "lunch"
+    if 16 <= hour < 19:
+        return "snack"
+    if 19 <= hour < 23:
+        return "dinner"
+    return "late-night"
+
+
+def normalise(text):
+    t = text.casefold().strip(" .!?")
+    t = re.sub(r"(?<=\d),(?=\d{3}\b)", "", t)
+    for old, new in [
+        (r"(?:rs\.?|inr)\s*(?=\d)", "₹"),
+        (
+            r"(\d+)\s*(?:rupe(?:e|es)|rupaye|rs|₹)?\s*(?:ke andar|ke neeche|se kam|tak)",
+            r"under \1",
+        ),
+        (r"(\d+)\s*(?:minutes?|min|minute mein|min mein)", r"\1 min"),
+        (r"moongfa?li|mungfali", "peanut"),
+        (r"anda|ande", "egg"),
+        (r"doodh", "dairy"),
+        (
+            r"(peanuts?|milk|dairy|egg|soy|gluten|nuts?)\s+(?:nahi|nahin|mat daalna|ke bina)",
+            r"without \1",
+        ),
+        (r"bina|mat daalna", "without"),
+        (r"sabse sasta|sasta wala", "cheapest"),
+        (r"jaldi wala|sabse jaldi", "fastest"),
+        (r"kam teekha|kam tikha|kam mirch", "mild"),
+        (r"teekha|tikha|teekhi|chatpata", "spicy"),
+        (r"meetha|mithai", "dessert"),
+        (r"shakahari|shaakahari", "veg"),
+        (r"nashta|naashta", "breakfast"),
+        (r"dikhao|batao", "show"),
+        (r"do (?:kar do|kardo|karo)", "make it two"),
+        (r"mujhe|laao", "order"),
+        (r"pehla|pehli", "first"),
+        (r"doosra|dusra|dusri", "second"),
+    ]:
+        t = re.sub(r"\b(?:" + old + r")\b", new, t)
+    return " ".join(t.split())
 
 
 class Genie:
     def __init__(self, veg_only=False):
         self.veg_only = veg_only
         self.trace = []
+        self.cards = []
+        self.checks = []
+        self.requires_approval = False
+        self.limits = {}
+
+    def shortlist(self, choices, n, meal, intro, swap=False):
+        # A different base dish on each card makes a comparison more useful.
+        picks = {}
+        for d, r in sorted(
+            choices,
+            key=lambda pair: (
+                not any(word in pair[0].name.lower() for word in MEALS[meal]),
+                -(pair[0].rating + pair[1].rating) + pair[0].eta_minutes / 100,
+                pair[0].price,
+            ),
+        ):
+            label = d.name.split(" (")[0]
+            if label in picks:
+                continue
+            picks[label] = d.id
+            self.cards.append(dict(**d.model_dump(), restaurant=r.name, portions=n))
+            if len(picks) == 3:
+                break
+        run(
+            lambda s: s.update(
+                options=dict(
+                    ids=list(picks.values()),
+                    n=n,
+                    expires=time.time() + 300,
+                    swap=swap,
+                    limits=self.limits,
+                    fastest=min(self.cards, key=lambda d: d["eta_minutes"])["id"],
+                    cheapest=min(self.cards, key=lambda d: d["price"])["id"],
+                    highest=max(self.cards, key=lambda d: d["rating"])["id"],
+                )
+            )
+        )
+        return intro + (
+            " Which would you like?"
+            if len(picks) > 1
+            else " Tap to add it or say “first”."
+        )
+
+    def checks_for(self, cart, profile):
+        checks = []
+        diet = profile["diet"]
+        if diet != "nonveg":
+            checks.append(
+                {
+                    "veg": "Vegetarian",
+                    "jain": "Jain-friendly",
+                    "eggetarian": "Vegetarian + eggs",
+                }[diet]
+            )
+        elif all(i.veg_type == "veg" for i in cart.items):
+            checks.append("Vegetarian")
+        blocked = set(profile["allergens"]) | set(
+            self.limits.get("exclude_allergens", [])
+        )
+        if blocked and all(
+            not contains_allergen(dishes[i.id], blocked) for i in cart.items
+        ):
+            checks.append(
+                "No "
+                + " or ".join(a.replace("_", " ") for a in sorted(blocked))
+                + " listed"
+                if len(blocked) <= 2
+                else "Allergen labels checked"
+            )
+        left = (
+            min(profile["budget"], self.limits.get("budget", profile["budget"]))
+            - cart.total
+        )
+        checks.append(
+            (
+                "₹" + str(left) + " left"
+                if left >= 0
+                else "₹" + str(-left) + " above budget"
+            )
+        )
+        checks.append(str(cart.eta_minutes) + " min")
+        self.checks = checks
 
     def call(self, name, **args):
         self.trace.append(name)
@@ -14,19 +155,37 @@ class Genie:
 
     def preview(self):
         p = self.call("preview_order")
-        run(lambda s: s.update(pending=p.confirmation_id))
+
+        def remember(s):
+            check(
+                s.get("preview", {}).get("confirmation_id") == p.confirmation_id,
+                "Your cart changed. Please preview it again.",
+            )
+            s["pending"] = p.confirmation_id
+            s["limits"] = self.limits
+            return s["profile"]
+
+        profile = run(remember)
+        self.checks_for(p, profile)
+        self.requires_approval = True
         return (
             ", ".join(f"{i.quantity} × {i.name}" for i in p.items)
             + f" from {restaurants[p.items[0].restaurant_id]['name']} · ₹{p.total} · {p.eta_minutes} min to {p.address}. "
-            + ("Above your budget or ₹2,000. " if p.requires_extra_confirmation else "")
+            + (
+                ("Above ₹2,000. " if p.total > 2000 else "Above budget. ")
+                + "I’ll ask twice. "
+                if p.requires_extra_confirmation
+                else ""
+            )
             + "Place this order? Reply yes."
         )
 
     def answer(self, text):
-        t = text.lower().strip(" .!?")
+        t = normalise(text)
         s = run(lambda s: s)
         p = s["profile"]
-        if t in ("yes", "haan", "yes please", "confirm"):
+        self.limits = s.get("limits", {})
+        if t in ("yes", "haan", "han", "haan ji", "yes please", "confirm"):
             if not s.get("pending"):
                 return "Please review your cart first. Ready for a preview?"
             r = self.call(
@@ -35,9 +194,41 @@ class Genie:
                 extra_confirmed=s.get("preview", {}).get("asked", False),
             )
             if not r.order_id:
-                return f"₹{r.total} exceeds your budget or ₹2,000. Please say yes again to approve the full amount."
+                self.requires_approval = True
+                return f"Please say yes again to approve the full ₹{r.total}."
             return "Order " + r.order_id + " placed. I’ll post updates here."
         run(lambda s: s.pop("pending", None))
+        selection = re.fullmatch(
+            r"(?:(?:add|choose|order|pick|take|select) )?(?:the )?(?:option )?(first|second|third|last|1|2|3|cheapest|fastest|highest rated)(?: one| option)?(?: please)?",
+            t,
+        )
+        if selection:
+            record = s.get("options")
+            if not record or time.time() >= record["expires"]:
+                return "Which dish do you mean? Ask me to show options first."
+            pos = {
+                "first": 1,
+                "second": 2,
+                "third": 3,
+                "last": len(record["ids"]),
+                "1": 1,
+                "2": 2,
+                "3": 3,
+            }.get(selection[1])
+            if pos and pos > len(record["ids"]):
+                return "Which of the available options would you like?"
+            did = record["ids"][pos - 1] if pos else record[selection[1].split()[0]]
+            self.limits = record["limits"]
+            if self.veg_only and dishes[did]["veg_type"] != "veg":
+                return "That choice conflicts with your vegetarian filter. Would you like fresh options?"
+            self.call(
+                "add_to_cart",
+                dish_id=did,
+                quantity=record["n"],
+                mode="replace" if record["swap"] else "add",
+            )
+            return self.preview()
+        run(lambda s: s.pop("options", None))
         if t in ("no", "nah", "nahi"):
             return "Order paused. Your cart is saved."
         if (
@@ -67,6 +258,8 @@ class Genie:
             if match
             else 1
         )
+        if not 1 <= n <= 99:
+            return "How many portions would you like, between 1 and 99?"
         if t == "double it" and len(s["cart"]) == 1:
             self.call(
                 "add_to_cart",
@@ -82,6 +275,15 @@ class Genie:
             return self.preview()
         if t in ("", "hello", "hi", "something nice", "food", "order", "something"):
             return "Which dish or cuisine sounds good?"
+        meal = next(
+            (name for name in MEALS if name in t), meal_at(datetime.now(IST).hour)
+        )
+        comparing = bool(
+            re.search(
+                r"\b(show|list|compare|options|suggestions|recommend|suggest|picks)\b",
+                t,
+            )
+        )
         swap = "swap" in t or "less spicy" in t or "replace" in t
         if swap and len(s["cart"]) != 1:
             return "Which single dish should I replace?"
@@ -92,25 +294,26 @@ class Genie:
             m = re.search(pattern, t)
             return int(m[1]) if m else default
 
-        budget = number(
+        limit = number(
             r"(?:under|below|within|budget|up to|₹)\s*₹?\s*(\d+)\b(?!\s*min)",
-            p["budget"] if n == 1 else 100000,
+            self.limits.get("budget"),
         )
-        eta = number(r"(\d+)\s*min", None)
+        budget = limit if limit is not None else (p["budget"] if n == 1 else 100000)
+        eta = number(r"(\d+)\s*min", self.limits.get("max_eta"))
         if s["cart"] and not swap:
-            if n == 1 or re.search(
-                r"(?:under|below|within|budget|up to|₹)\s*₹?\s*\d+\b(?!\s*min)", t
-            ):
+            if n == 1 or limit is not None:
                 budget -= sum(dishes[k]["price"] * qty for k, qty in s["cart"].items())
             if budget <= 0:
                 return "Your cart already reaches this budget. Should I swap a dish instead?"
-        blocked = set(p["allergens"])
+        blocked = set(p["allergens"]) | set(self.limits.get("exclude_allergens", []))
         for a in allergy | {"milk", "nuts"}:
             word = a.replace("_", " ")
             if re.search(
                 r"(?:no |without |allergic to |avoid )[^,.]{0,16}"
+                + r"\b"
                 + word
                 + "|"
+                + r"\b"
                 + word
                 + "[- ]free",
                 t,
@@ -137,28 +340,36 @@ class Genie:
                 else None
             )
         )
+        # Retain explicit restrictions for the rest of this cart, including swaps.
+        diets = [diet, self.limits.get("diet"), "veg" if self.veg_only else None]
+        diet = next(
+            (key for key in ("jain", "veg", "eggetarian") if key in diets), None
+        )
         opts = dict(
             veg=self.veg_only,
             diet=diet,
-            exclude_allergens=list(blocked),
+            exclude_allergens=sorted(blocked),
             max_price=budget // max(n, 1),
             max_eta=eta,
             min_spice=4 if not swap and re.search("spicy|teekha|tikha", t) else 1,
             max_spice=(
                 dishes[next(iter(s["cart"]))]["spice_level"] - 1
-                if swap
+                if swap and ("less spicy" in t or "mild" in t)
                 else 2 if "mild" in t else 5
             ),
         )
+        group = active_group(s)
         names = [r["name"] for r in restaurants.values() if r["name"].lower() in t]
         words = set(re.findall("[a-z]+", t.replace("biryanis", "biryani")))
         keys = words.intersection(vocabulary) - set(
-            "a the and with for in of riceplate light food".split()
+            "a the and with for in of riceplate light food veg".split()
         )
+        keys -= blocked
         if swap:
             keys = (
                 set(re.findall("[a-z]+", t.split(" for ")[-1])).intersection(vocabulary)
-                - {"a", "the", "with", "something", "less", "spicy"}
+                - {"a", "the", "with", "something", "less", "spicy", "veg"}
+                - blocked
                 if " for " in t
                 else set()
             )
@@ -176,6 +387,7 @@ class Genie:
                 opts[k] = v
         if (
             not inferred
+            and not comparing
             and eta is None
             and not keys
             and not names
@@ -187,36 +399,42 @@ class Genie:
             return "What dish or cuisine should I search for?"
         if names:
             opts["query"] = max(names, key=len)
-        if "dessert" in words:
+        if "dessert" in words or "desserts" in words:
             opts["cuisine"] = "Desserts"
+        self.limits = {
+            key: opts[key] for key in ("max_eta", "diet", "exclude_allergens")
+        }
+        if limit is not None:
+            self.limits["budget"] = limit
         results = self.call("search_restaurants", **opts)
-        choices = [
+        candidates = [
             (d, r)
             for r in results.restaurants
-            if swap
-            or not s["cart"]
-            or r.id == dishes[next(iter(s["cart"]))]["restaurant_id"]
+            if (not group or group["rid"] == r.id)
+            and (
+                swap
+                or not s["cart"]
+                or r.id == dishes[next(iter(s["cart"]))]["restaurant_id"]
+            )
             for d in r.matches
+        ]
+        choices = [
+            (d, r)
+            for d, r in candidates
             if keys.issubset(
                 set(re.findall("[a-z]+", (d.name + " " + r.cuisine).lower()))
             )
         ]
         if not choices:
+            if candidates:
+                intro = "I couldn’t find an exact match. These alternatives fit your limits."
+                return self.shortlist(candidates, n, meal, intro, swap)
             if s["cart"] and not swap:
                 return "No match at your current restaurant within these limits. Would you like to change the cart?"
             return "No safe match within those limits. Would you like another dish or a different price range?"
-        if re.search(r"\b(show|list|compare|options|suggestions)\b", t):
-            alternatives = {}
-            for dish, restaurant in choices:
-                label = dish.name.split(" (")[0]
-                if label not in alternatives or dish.price < alternatives[label].price:
-                    alternatives[label] = dish
-            picks = sorted(alternatives.values(), key=lambda d: d.price)[:3]
-            return (
-                " · ".join(
-                    f"{d.name} for ₹{d.price} ({d.eta_minutes} min)" for d in picks
-                )
-                + ". Which dish would you like?"
+        if comparing:
+            return self.shortlist(
+                choices, n, meal, f"My {meal} picks for {p['city']}.", swap
             )
         d, r = max(
             choices,

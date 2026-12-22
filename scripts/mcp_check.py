@@ -1,0 +1,75 @@
+"""Check all eight tools against a running Twiggy server with the official MCP client."""
+
+import asyncio
+import sys
+import httpx
+from mcp import ClientSession
+from mcp.client.streamable_http import streamable_http_client
+
+TOOLS = {
+    "search_restaurants",
+    "get_menu",
+    "add_to_cart",
+    "view_cart",
+    "preview_order",
+    "place_order",
+    "track_order",
+    "cancel_order",
+}
+
+
+async def verify(session):
+    await session.initialize()
+    listed = (await session.list_tools()).tools
+    assert {t.name for t in listed} == TOOLS
+    assert all(t.inputSchema and t.outputSchema for t in listed)
+    print("Discovered eight tools with input and output schemas.")
+
+    async def call(name, **args):
+        result = await session.call_tool(name, args)
+        if result.isError:
+            raise RuntimeError(f"{name} rejected the request")
+        return result.structuredContent
+
+    results = await call("search_restaurants", query="Mysore Masala Dosa", veg=True)
+    restaurant = results["restaurants"][0]
+    menu = await call("get_menu", restaurant_id=restaurant["id"])
+    dish = restaurant["matches"][0]
+    assert dish["id"] in {d["id"] for d in menu["dishes"]}
+    await call("add_to_cart", dish_id=dish["id"])
+    assert (await call("view_cart"))["total"] == dish["price"]
+    token = (await call("preview_order"))["confirmation_id"]
+    submit = dict(confirmation_id=token, extra_confirmed=True)
+    challenge = await call("place_order", **submit)
+    assert challenge["requires_extra_confirmation"] and not challenge["order_id"]
+    placed = await call("place_order", **submit)
+    assert placed["status"] == "PLACED"
+    assert (await session.call_tool("place_order", submit)).isError
+    assert (await call("track_order"))["order_id"] == placed["order_id"]
+    cancelled = await call("cancel_order", order_id=placed["order_id"])
+    assert cancelled["status"] == "CANCELLED"
+    print(
+        "Passed search, menu, cart, double approval, replay rejection, tracking and cancellation."
+    )
+
+
+async def main(base):
+    async with httpx.AsyncClient(timeout=90, base_url=base) as client:
+        profile = dict(city="Bengaluru", diet="veg", allergens=["peanut"], budget=1)
+        response = await client.post("/api/eval/token", json=profile)
+        client.headers["Authorization"] = (
+            "Bearer " + response.raise_for_status().json()["token"]
+        )
+        async with streamable_http_client(base + "/mcp", http_client=client) as (
+            read,
+            write,
+            _,
+        ):
+            async with ClientSession(read, write) as session:
+                await verify(session)
+
+
+if __name__ == "__main__":
+    asyncio.run(
+        main(sys.argv[1].rstrip("/") if len(sys.argv) > 1 else "http://localhost:8081")
+    )

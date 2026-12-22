@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width,initial-scale=1,viewport-fit=cover"
     />
-    <meta name="theme-color" content="#ffffff" />
+    <meta name="theme-color" content="#fffaf0" />
     <meta
       name="description"
       content="Discover nearby restaurants, explore menus and find a meal with Twiggy Genie across six Indian cities."
@@ -20,7 +20,7 @@
       type="font/woff2"
       crossorigin
     />
-    <link rel="preload" href="/static/hero.webp" as="image" />
+    <link rel="preload" href="/static/rider.webp" as="image" />
     <link rel="stylesheet" href="/static/store.css" />
     <script type="module" src="/static/store.js"></script>
   </head>
@@ -51,6 +51,14 @@
         >
         <button
           class="navlink"
+          id="group"
+          data-act="group"
+          aria-label="Group order"
+        >
+          <i data-icon="users-round"></i><span>Group order</span>
+        </button>
+        <button
+          class="navlink"
           id="saved"
           data-act="saved"
           aria-label="Saved restaurants"
@@ -71,12 +79,14 @@
       <div id="discover">
         <section class="hero" aria-labelledby="mainTitle">
           <div class="inside">
-            <div class="genie"><i data-icon="sparkles"></i> Ask Genie</div>
-            <h1 id="mainTitle">What are you <em>craving?</em></h1>
+            <button class="genie" data-act="chat">
+              <i data-icon="sparkles"></i> Ask Genie
+            </button>
+            <h1 id="mainTitle">Hungry, <em id="helloCity">Bengaluru?</em></h1>
             <form class="ask" id="heroAsk">
               <input
                 id="prompt"
-                placeholder="Try “Something spicy under ₹300”"
+                placeholder="Try “Kuch spicy under ₹300”"
                 aria-label="Ask Genie to find food"
                 maxlength="800"
                 autocomplete="off"
@@ -104,15 +114,15 @@
               >
                 <i data-icon="clock"></i>Under 30 min
               </button>
-              <button data-act="suggest" data-id="A vegetarian lunch">
-                <i data-icon="leaf"></i>Veg lunch
+              <button data-act="now" id="mealPick">
+                <i data-icon="sun"></i><span>Pick for me</span>
               </button>
             </div>
           </div>
         </section>
         <section class="pick" id="pick">
           <div class="heading">
-            <h2>Explore by dish</h2>
+            <h2>Pick a craving</h2>
             <div class="arrows">
               <button data-act="prev" aria-label="Previous dishes">
                 <i data-icon="arrow-left"></i>

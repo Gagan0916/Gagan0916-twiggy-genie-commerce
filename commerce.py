@@ -106,6 +106,7 @@ class Result(BaseModel):
     confirmation_id: str | None = None
     expires_at: float | None = None
     requires_extra_confirmation: bool = False
+    confirmation_limit: int | None = None
     order_id: str | None = None
     status: str | None = None
     address: str | None = None
@@ -331,6 +332,13 @@ def add_to_cart(
             len({i.restaurant_id for i in result.items}) <= 1,
             "Choose one restaurant per order.",
         )
+        if s.get("group") and any(
+            i.restaurant_id != s["group"]["rid"] for i in result.items
+        ):
+            s.pop("group")
+        if not c or mode == "replace":
+            s.pop("limits", None)
+        s.pop("options", None)
         s.pop("preview", None)
         s.pop("pending", None)
         return result
@@ -345,7 +353,10 @@ def preview_order() -> Result:
     def preview(s):
         r = cart(s)
         check(r.items, "Cart empty.")
-        r.requires_extra_confirmation = r.total > min(2000, s["profile"]["budget"])
+        r.confirmation_limit = min(
+            2000, s["profile"]["budget"], s.get("limits", {}).get("budget", 2000)
+        )
+        r.requires_extra_confirmation = r.total > r.confirmation_limit
         r.confirmation_id = secrets.token_urlsafe(32)
         r.expires_at = time.time() + 300
         s["preview"] = r.model_dump()
@@ -384,6 +395,9 @@ def place_order(confirmation_id: str, extra_confirmed: bool = False) -> Result:
         r.status = "PLACED"
         s["orders"][r.order_id] = dict(r.model_dump(), created=time.time())
         s["cart"] = {}
+        s.pop("group", None)
+        s.pop("limits", None)
+        s.pop("options", None)
         s.pop("preview")
         s.pop("pending", None)
         return r

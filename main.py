@@ -4,6 +4,7 @@ from fastapi.responses import FileResponse, StreamingResponse, JSONResponse
 from pydantic import BaseModel, Field, validate_call
 from commerce import Profile, identity, mcp, db, digest, run, tools, track_order
 from genie import Genie
+from groups import router, active_group
 from commerce import read_state, cart, browse, status, restaurants, centers
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
@@ -16,6 +17,7 @@ requests_by_ip = Counter()
 window = 0
 remote = mcp.streamable_http_app()
 app = FastAPI(lifespan=remote.router.lifespan_context)
+app.include_router(router)
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 
@@ -44,6 +46,7 @@ async def auth(req: Request, next_call):
         "/api/guest",
         "/api/register",
         "/api/chat",
+        "/api/groups/visit",
     ]:
         key = (req.client.host if req.client else "unknown", req.url.path)
         requests_by_ip[key] += 1
@@ -79,7 +82,7 @@ async def auth(req: Request, next_call):
     response.headers["Referrer-Policy"] = "same-origin"
     response.headers["Cache-Control"] = (
         "public, max-age=86400"
-        if req.url.path.endswith((".woff2", ".webp"))
+        if req.url.path.endswith((".woff2", ".webp", ".svg"))
         else "no-cache" if req.url.path.startswith("/static/") else "no-store"
     )
     if req.url.path == "/":
@@ -193,6 +196,7 @@ def me():
         )
     return dict(
         profile=state["profile"],
+        group=active_group(state),
         guest=state.get("guest", False),
         saved=state.get("saved", []),
         orders=recent,
@@ -225,6 +229,9 @@ def reorder(oid: str):
         if oid not in s["orders"]:
             raise HTTPException(404, "Order not found.")
         s["cart"] = {i["id"]: i["quantity"] for i in s["orders"][oid]["items"]}
+        s.pop("group", None)
+        s.pop("limits", None)
+        s.pop("options", None)
         s.pop("pending", None)
         s.pop("preview", None)
         return cart(s)
@@ -277,12 +284,18 @@ def update(p: Profile, clear: bool = False):
         s["profile"] = p.model_dump()
         if clear:
             s["cart"] = {}
+            s.pop("limits", None)
         try:
             cart(s)
         except ValueError:
             raise HTTPException(
                 409, "Your new profile conflicts with your cart. Clear it and save?"
             )
+        if clear or (
+            s.get("group") and restaurants[s["group"]["rid"]]["city"] != p.city
+        ):
+            s.pop("group", None)
+        s.pop("options", None)
         s.pop("pending", None)
         s.pop("preview", None)
 
@@ -320,6 +333,9 @@ async def chat(msg: Message):
     async def stream():
         for name in g.trace:
             yield json.dumps({"tool": name}) + "\n"
+        yield json.dumps(
+            {"picks": g.cards, "checks": g.checks, "approval": g.requires_approval}
+        ) + "\n"
         for word in reply.split():
             yield json.dumps({"word": word + " "}) + "\n"
             await asyncio.sleep(0.018)

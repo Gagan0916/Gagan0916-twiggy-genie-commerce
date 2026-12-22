@@ -1,10 +1,26 @@
 # Twiggy Genie
 
-[Open Genie](https://twiggy-genie-commerce.onrender.com) · [API documentation](https://twiggy-genie-commerce.onrender.com/docs)
+[Open Genie](https://twiggy-genie-commerce.onrender.com) · [API documentation](https://twiggy-genie-commerce.onrender.com/docs) · [Architecture](ARCHITECTURE.md) · [Evaluation](#evaluation)
+
+Choose dinner in English or Hinglish, compare three dishes and invite friends into one cart. Only the host can approve checkout. The web assistant and external MCP clients use the same eight commerce tools.
+
+![Twiggy Genie in Bengaluru with a scooter-riding tiffin courier, meal suggestions and nearby restaurants](docs/storefront.png)
 
 The hosted MCP endpoint is `https://twiggy-genie-commerce.onrender.com/mcp`. The free service may need a minute to wake up. Use a sample address because checkout is simulated and accounts can reset on redeploy.
 
-Find a meal, adjust portions and review a cart by chat or from a remote MCP client. The supplied catalogue covers 120 restaurants and 3,000 dishes in six Indian cities. Accounts, carts and orders are stored in SQLite. Delivery is simulated. No payment is collected or restaurant contacted.
+The supplied catalogue covers 120 restaurants and 3,000 dishes in six Indian cities. SQLite stores accounts, carts and orders. Delivery is simulated. No payment is collected or restaurant contacted.
+
+## Try the main flows
+
+1. **Compare a meal.** Select Bengaluru and ask “Show me dinner picks”. Tap a card or say “the fastest one”, “doosra” or “sasta wala”. The price, dish rating and ETA are shown before you choose. Time-based picks use Indian Standard Time.
+2. **Change your mind.** With an empty cart try “Kuch teekha 300 ke andar, moongfali ke bina, veg, 30 min”. Try “something less spicy” and “do kar do”. Inspect the updated total and tool trace. Nothing is placed until you review and approve.
+3. **Order together.** Choose Group order and select a restaurant. Open its invite in a second browser session and add a dish. The host sees it within a few seconds. A new addition invalidates any earlier checkout preview. Close the link to keep the cart and stop further additions.
+4. **Check a guardrail.** In Mumbai, try “order 10 paneer biryanis”. Enter a sample delivery area if prompted. A total over ₹2,000 needs two approvals. Follow progress in My orders or ask Genie to cancel during the first two minutes.
+
+<p>
+  <img src="docs/genie.png" width="310" alt="Genie offers three dinner cards and comparison actions" />
+  <img src="docs/group.png" width="310" alt="An invitee chooses dishes from the shared restaurant" />
+</p>
 
 ## Ordering from the storefront
 
@@ -13,7 +29,7 @@ Find a meal, adjust portions and review a cart by chat or from a remote MCP clie
 - Tap a heart to save a restaurant. Browse without an account or sign up from the account menu to keep your guest cart, favourites and order history in the same database. Signing in to an existing account switches to its separate history.
 - Choose a dish or ask Genie to find one. Enter a sample delivery area and review the total before approving. Open My orders to track, cancel or reorder. Any reorder goes back to the cart for review.
 
-The catalog uses local, AI-generated food illustrations and photographs. Images do not constitute ingredient information. The browser bundles Plus Jakarta Sans, Lora and Lucide icons. License notices are in static/.
+The locally hosted mascot and food imagery are AI-generated. Check the catalogue labels for allergens. The browser uses Plus Jakarta Sans, Bricolage Grotesque, Fraunces and Lucide icons. License notices are in static/.
 
 ## Run
 
@@ -66,18 +82,30 @@ No model key is needed for local intent parsing. Set OPENAI_API_KEY as a server 
 
 ## Evaluation
 
-Run `python evaluate.py http://localhost:8081` against a disposable instance. Each input creates a fresh account and streams the first chat turn, then the script checks the persisted cart and trace. The 40 rows include repeated prompts across different profiles.
+Run these from the project root. The unit tests use temporary databases. The other commands need a running server and create disposable evaluation accounts. The MCP check places and cancels one simulated order.
+
+```sh
+python -m unittest discover -s tests -v
+python scripts/mcp_check.py http://localhost:8081
+python evaluate.py http://localhost:8081
+```
+
+The 11 regression tests cover identity isolation, concurrent approvals, expiry, replay, price thresholds, profile changes, lifecycle, menu filters, group permissions, meal periods and multi-turn edits. The official Python MCP client checks the input and output schemas and calls all eight tools.
+
+The intent evaluation creates a fresh account for each of the 40 supplied rows, including repeated prompts across different profiles. It measures the full first response, including streamed words, and checks the persisted cart, suggestion cards and tool trace. Results below are from a local Python 3.12 run without a model key.
 
 | Local parser | Result |
 | --- | ---: |
 | Task success | 34/40 (85%) |
 | Detected constraints violated | 0 |
 | Mean tool calls | 1.65 |
-| Mean full chat response | 455 ms |
+| Mean full chat response | 357 ms |
 | Model fees | ₹0 |
 
-Six requests failed the success rubric. Pune lacks paneer biryani, Spice House 7 is absent, and two chicken biryani and two dessert requests found no eligible match. Genie asked for alternatives. Initial runs treated “food” as a required dish keyword in Jain requests. Removing that generic keyword let profile filters select eligible dishes. A separate correction allowed a read-only cart lookup before a clarification.
+Six requests missed the first-turn rubric. No restaurant named Spice House 7 exists in the supplied data. Open restaurants lacked paneer biryani in Pune and chicken biryani in Delhi and Pune. Mumbai and Hyderabad had no eligible dessert under ₹150 for the supplied profiles. In each case Genie asked the user to choose a different option or adjust a limit. These remain misses.
 
-These figures cover first-turn outcomes and selected constraints, including profile diet, labelled allergens, expected total caps and premature checkout. They do not establish free-form language accuracy or allergy safety. The official Python MCP client was also used locally for tool discovery, extra approval, placement, replay rejection, tracking and cancellation.
+One earlier failure came from interpreting “veg” as a required word in the dish name. That excluded vegetarian dishes such as masala dosa. Genie now applies veg as a dietary filter. The regression suite checks it alongside a spoken peanut exclusion and a subsequent milder swap.
+
+These figures cover first-turn outcomes and selected constraints, including profile diet, labelled allergens, expected total caps and premature checkout. They do not establish free-form language accuracy or allergy safety.
 
 See [architecture](ARCHITECTURE.md) for the trust boundaries and limitations.

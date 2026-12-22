@@ -168,9 +168,24 @@ async function start() {
   await sync();
   await loadCatalog();
   watchOrders();
+  watchGroup();
+  if (sharedCode) await joinOrder();
+}
+function mealTime() {
+  const hour = Math.floor((Date.now() / 3600000 + 5.5) % 24);
+  if (hour >= 6 && hour < 11) return { title: "Breakfast", icon: "sunrise" };
+  if (hour >= 11 && hour < 16) return { title: "Lunch", icon: "sun" };
+  if (hour >= 16 && hour < 19) return { title: "Snack", icon: "coffee" };
+  if (hour >= 19 && hour < 23) return { title: "Dinner", icon: "moon" };
+  return { title: "Late-night", icon: "moon" };
 }
 function renderHeader() {
+  $("group").classList.toggle("active", !!me.group || !!sharedCode);
   $("city").textContent = me.profile.city;
+  $("helloCity").textContent = me.profile.city + "?";
+  const slot = mealTime();
+  $("mealPick").innerHTML =
+    icon(slot.icon) + "<span>" + slot.title + " picks</span>";
   $("member").innerHTML =
     icon("user-round") +
     "<span>" +
@@ -528,6 +543,7 @@ function showMenu(id) {
       ($("query").value.trim() || filters.dish)
         ? "<small>Showing dishes that match your filters first</small>"
         : "") +
+      groupButton(r.id) +
       '<div id="dishes"></div><p class="tiny">Photos are illustrative. Menu labels cannot verify allergen cross-contact.</p>',
     '<div id="menuCart"></div>',
     id,
@@ -559,6 +575,12 @@ async function cartChange(action, id) {
   me.cart = await tool("add_to_cart", { dish_id: id, quantity, mode });
   chatConfirm = false;
   cartPreview = null;
+  if (
+    me.group &&
+    me.cart.items.length &&
+    me.group.rid !== me.cart.items[0].restaurant_id
+  )
+    await sync();
   renderHeader();
   if (current === "menu") menuItems();
   else showCart();
@@ -618,6 +640,7 @@ function showCart() {
       id +
       '">Add more</button></div>' +
       lines(c.items, true) +
+      groupButton(id) +
       '<button class="setting" data-act="address">' +
       icon("map-pin") +
       "<span>" +
@@ -657,7 +680,7 @@ function showReview(second) {
       summary(c) +
       (c.requires_extra_confirmation
         ? '<p class="warning">This total exceeds ' +
-          money(Math.min(2000, me.profile.budget)) +
+          money(c.confirmation_limit ?? Math.min(2000, me.profile.budget)) +
           ". " +
           (second
             ? "Confirm once more to place this order."
@@ -1021,6 +1044,7 @@ function editProfile(back = "", locationOnly = false) {
       filters = initialFilters();
       $("query").value = "";
       await loadCatalog();
+      if (sharedCode) return joinOrder();
       if (returnTo === "cart" && me.cart.items.length) showCart();
       else if (returnTo === "chat" && me.cart.items.length)
         await send("preview");
@@ -1136,6 +1160,63 @@ function showChat() {
   };
   drawChat();
 }
+function picksMarkup(message, active) {
+  if (!message.picks?.length) return "";
+  return (
+    '<div class="picks">' +
+    message.picks
+      .map(
+        (d, i) =>
+          '<button class="pickOption" data-act="pickOption" data-id="' +
+          (i + 1) +
+          '" ' +
+          (!active ? "disabled" : "") +
+          ">" +
+          photo(d) +
+          "<span><b>" +
+          (i + 1) +
+          ". " +
+          (d.portions > 1 ? d.portions + " × " : "") +
+          esc(d.name) +
+          "</b><small>" +
+          esc(d.restaurant) +
+          " · ★ " +
+          d.rating.toFixed(1) +
+          '</small><span class="facts">' +
+          money(d.price * d.portions) +
+          " · " +
+          d.eta_minutes +
+          " min · " +
+          esc({ veg: "Veg", egg: "Egg", nonveg: "Non-veg" }[d.veg_type]) +
+          "</span></span>" +
+          icon("plus") +
+          "</button>",
+      )
+      .join("") +
+    "</div>"
+  );
+}
+function checkMarkup(m) {
+  return m.checks?.length
+    ? '<div class="checks">' +
+        m.checks
+          .map(
+            (c) =>
+              (c.includes("above") ? '<span class="overLimit">' : "<span>") +
+              icon(
+                c.includes("above")
+                  ? "info"
+                  : c.includes("min")
+                    ? "clock"
+                    : "check",
+              ) +
+              esc(c) +
+              "</span>",
+          )
+          .join("") +
+        "</div>"
+    : "";
+}
 function drawChat() {
   if (current !== "chat") return;
   const log = $("messages");
@@ -1157,7 +1238,9 @@ function drawChat() {
           (m.user ? "user" : "") +
           '">' +
           esc(m.text || "Finding a match…") +
-          "</p>",
+          "</p>" +
+          checkMarkup(m) +
+          picksMarkup(m, m === chat.at(-1) && !busyChat),
       )
       .join("");
   const action = (label, t) =>
@@ -1172,12 +1255,34 @@ function drawChat() {
       '<div class="chatItems">' + lines(me.cart.items) + "</div>",
     );
   }
-  if (!busyChat) {
+  const picks = chat.at(-1)?.picks;
+  if (!busyChat && picks?.length > 1) {
+    const varied = (key) => new Set(picks.map((d) => d[key])).size > 1;
+    log.insertAdjacentHTML(
+      "beforeend",
+      '<div class="quick">' +
+        (varied("eta_minutes")
+          ? action("Pick fastest", "the fastest one")
+          : "") +
+        (varied("price") ? action("Pick cheapest", "the cheapest one") : "") +
+        (varied("rating")
+          ? action("Pick top rated", "the highest rated one")
+          : "") +
+        "</div>",
+    );
+  }
+  if (!busyChat && !picks?.length) {
     log.insertAdjacentHTML(
       "beforeend",
       '<div class="quick">' +
         (chatConfirm
-          ? action("Yes, confirm", "yes") + action("No, pause", "no")
+          ? action("Yes, confirm", "yes") +
+            action("No, pause", "no") +
+            (me.cart.items.length === 1 &&
+            !chat.at(-1)?.text.includes("yes again")
+              ? action("Make it two", "make it two") +
+                action("Less spicy", "something less spicy")
+              : "")
           : me.cart.items.length
             ? action("Make it two", "make it two") +
               action("Less spicy", "something less spicy") +
@@ -1203,7 +1308,7 @@ async function send(text) {
   if (busyChat) return;
   if (!text) return showChat();
   if (
-    ["yes", "yes please", "confirm", "haan"].includes(
+    ["yes", "yes please", "confirm", "haan", "han", "haan ji"].includes(
       text
         .toLowerCase()
         .trim()
@@ -1232,16 +1337,40 @@ async function send(text) {
       for (const line of lines) {
         const msg = JSON.parse(line);
         if (msg.tool) response.tools.push(msg.tool);
+        if (msg.picks)
+          Object.assign(response, {
+            picks: msg.picks,
+            checks: msg.checks,
+            approval: msg.approval,
+          });
         if (msg.word) response.text += msg.word;
       }
       drawChat();
     }
     await sync();
     watchOrders();
-    chatConfirm =
-      me.cart.items.length > 0 && /reply yes|yes again/i.test(response.text);
+    chatConfirm = me.cart.items.length > 0 && response.approval;
     if (replyAudio && window.speechSynthesis)
-      speechSynthesis.speak(new SpeechSynthesisUtterance(response.text));
+      speechSynthesis.speak(
+        new SpeechSynthesisUtterance(
+          response.text +
+            " " +
+            (response.picks || [])
+              .map(
+                (p, i) =>
+                  i +
+                  1 +
+                  ". " +
+                  p.name +
+                  ", " +
+                  p.portions * p.price +
+                  " rupees, " +
+                  p.eta_minutes +
+                  " minutes.",
+              )
+              .join(" "),
+        ),
+      );
   } catch (e) {
     response.text = e.message;
     await sync();
@@ -1279,16 +1408,273 @@ function fail(e) {
 async function exclusive(op) {
   if (pending) return;
   pending = true;
+  const loadingTimer = setTimeout(
+    () => document.body.classList.add("working"),
+    350,
+  );
   try {
     await op();
   } catch (e) {
     fail(e);
   } finally {
+    clearTimeout(loadingTimer);
+    document.body.classList.remove("working");
     pending = false;
   }
 }
+// An invitation is deliberately separate from the signed-in account token.
+let sharedCode = location.hash.match(/^#join=([\w-]{43})$/)?.[1],
+  guestMenu = null,
+  groupTimer = null;
+const groupKey = () => "invite-" + me.group.expires;
+const groupButton = (rid) =>
+  '<button class="joinLine" data-act="group" data-id="' +
+  rid +
+  '">' +
+  icon("users-round") +
+  (me.group ? "Manage group order" : "Start a group order") +
+  icon("chevron-right") +
+  "</button>";
+async function groupPanel(rid = "") {
+  if (sharedCode && !rid) return joinOrder();
+  await sync();
+  if (me.group) {
+    const code = sessionStorage.getItem(groupKey());
+    const r = findRestaurant(me.group.rid);
+    const link = location.origin + "/#join=" + code;
+    const stamp = new Date(me.group.expires * 1000).toLocaleTimeString(
+      "en-IN",
+      { hour: "numeric", minute: "2-digit" },
+    );
+    panel(
+      "host",
+      "Group order",
+      '<div class="ticket"><span class="eyebrow">' +
+        icon("users-round") +
+        " YOU’RE HOSTING</span><h2>" +
+        esc(r?.name) +
+        "</h2><p>" +
+        esc(me.profile.city) +
+        " · Open until " +
+        esc(stamp) +
+        "</p></div>" +
+        (code
+          ? '<div class="invitation"><label for="shareUrl">Invite friends</label><div class="flex"><input id="shareUrl" readonly value="' +
+            esc(link) +
+            '"><button class="round" aria-label="Copy link" data-act="copy">' +
+            icon("copy") +
+            "</button></div>" +
+            '<button data-act="copy" class="primary">' +
+            icon("link") +
+            "Copy invite link</button></div>"
+          : primary("renew", "Create a fresh link", me.group.rid)) +
+        '<p class="tiny">Anyone with the link can add dishes until it closes. Only you can approve the order. Every change needs a fresh review.</p><div id="hostCart"></div><button data-act="finish" class="link">Close link and keep cart</button>',
+      '<div class="flex"><button data-act="menu" class="link" data-id="' +
+        me.group.rid +
+        '">Add food</button>' +
+        primary("cart", "View cart") +
+        "</div>",
+    );
+    hostCart();
+    watchGroup();
+    return;
+  }
+  const locked = me.cart.items[0]?.restaurant_id;
+  const choices = catalog.filter(
+    (r) => (!locked || r.id === locked) && (!rid || rid === r.id),
+  );
+  panel(
+    "selectGroup",
+    "Group order",
+    '<div class="ticket"><span class="eyebrow">' +
+      icon("users-round") +
+      " ONE SHARED CART</span><h2>Bring your people.</h2><p>Pick a restaurant and share a 30-minute invite. Everyone adds their own dishes. You review and confirm.</p></div>" +
+      "<h3>" +
+      (locked ? "Your current restaurant" : "Choose a restaurant") +
+      "</h3>" +
+      (choices
+        .map(
+          (r) =>
+            '<button class="groupPlace" data-act="begin" data-id="' +
+            r.id +
+            '">' +
+            photo(r.matches[0]) +
+            "<span>" +
+            esc(r.name) +
+            "<small>" +
+            esc(r.cuisine) +
+            " · " +
+            eta(r) +
+            " min</small></span>" +
+            icon("chevron-right") +
+            "</button>",
+        )
+        .join("") ||
+        '<p class="muted">Use the restaurant in your cart or change your filters first.</p>'),
+  );
+}
+function hostCart() {
+  if (!$("hostCart") || !me.group) return;
+  $("hostCart").innerHTML =
+    '<div class="between"><h3>Shared cart</h3><b>' +
+    money(me.cart.total) +
+    "</b></div><small>" +
+    me.group.added +
+    " portions added by link</small>" +
+    lines(me.cart.items);
+}
+async function beginGroup(rid) {
+  await ensureSession();
+  const r = await api("groups/start/" + rid, {});
+  me.group = r.group;
+  sessionStorage.setItem(groupKey(), r.code);
+  await groupPanel();
+}
+async function watchGroup() {
+  clearTimeout(groupTimer);
+  if (!me.group || !token) return;
+  groupTimer = setTimeout(async () => {
+    try {
+      if (document.hidden || busyChat || pending) return;
+      const old = me.group?.added,
+        sessionAtStart = token;
+      const info = await api("me");
+      if (sessionAtStart !== token || pending || busyChat) return;
+      if (!info.group) {
+        me.group = null;
+        renderHeader();
+        if (current === "host") await groupPanel();
+        return;
+      }
+      if (old !== info.group.added) {
+        me = info;
+        renderHeader();
+        chatConfirm = false;
+        cartPreview = null;
+        if (current === "host") hostCart();
+        if (current === "menu") menuItems();
+        if (current === "review" || current === "cart") showCart();
+        if (current === "chat") drawChat();
+        notify("Shared cart updated. Review the new total.");
+      }
+    } catch (err) {
+      if (current === "host") fail(err);
+    } finally {
+      watchGroup();
+    }
+  }, 5000);
+}
+async function joinOrder(dish_id) {
+  await ensureSession();
+  try {
+    guestMenu = await api("groups/visit", { code: sharedCode, dish_id });
+  } catch (err) {
+    if (err.status === 410) {
+      leaveInvite();
+      return panel(
+        "closed",
+        "Group order",
+        empty(
+          "clock",
+          "Invitation closed",
+          "Ask the host for another link.",
+          "close",
+          "Got it",
+        ),
+      );
+    }
+    throw err;
+  }
+  const g = guestMenu;
+  if (dish_id && current === "guestMenu") {
+    $("groupCount").textContent = g.count + " portions in the group cart";
+    notify("Added to the host’s cart");
+    return;
+  }
+  panel(
+    "guestMenu",
+    "Join group order",
+    '<div class="ticket"><span class="eyebrow">' +
+      icon("users-round") +
+      " GROUP INVITATION</span><h2>" +
+      esc(g.name) +
+      "</h2><p>" +
+      esc(g.city) +
+      ' · <span id="groupCount">' +
+      g.count +
+      " portions in the group cart</span></p></div>" +
+      '<p class="muted">Each tap adds one portion to the host’s cart. The host can remove items and place the order.</p><button data-act="profile" class="setting">' +
+      icon("leaf") +
+      "Diet and allergens" +
+      icon("chevron-right") +
+      "</button>" +
+      (g.items
+        .map(
+          (d) =>
+            '<div class="dish"><div><span class="rowinfo"><i class="foodtype ' +
+            d.veg_type +
+            '"></i>' +
+            esc(d.veg_type) +
+            " · " +
+            d.eta_minutes +
+            " min</span><h3>" +
+            esc(d.name) +
+            "</h3>" +
+            money(d.price) +
+            (d.allergens.length
+              ? '<p class="tiny">Contains ' +
+                d.allergens.map((a) => esc(allergens[a])).join(", ") +
+                "</p>"
+              : "") +
+            '</div><div class="product">' +
+            photo(d) +
+            '<button class="add" data-act="contribute" data-id="' +
+            d.id +
+            '">' +
+            icon("plus") +
+            "Add</button></div></div>",
+        )
+        .join("") || '<p class="muted">No dishes match both profiles.</p>'),
+    primary("leave", "Done"),
+  );
+}
+function leaveInvite() {
+  sharedCode = null;
+  guestMenu = null;
+  history.replaceState(null, "", location.pathname + location.search);
+  $("panel").close();
+}
+
 async function handle(act, id, b) {
   switch (act) {
+    case "pickOption":
+      return send("Option " + id);
+    case "group":
+      return groupPanel(id);
+    case "renew":
+    case "begin":
+      return beginGroup(id);
+    case "finish":
+      await api("groups/current", undefined, "DELETE");
+      if (me.group) sessionStorage.removeItem(groupKey());
+      await sync();
+      watchGroup();
+      return showCart();
+    case "copy":
+      try {
+        await navigator.clipboard.writeText($("shareUrl").value);
+        notify("Group link copied");
+      } catch {
+        $("shareUrl").select();
+        notify("Select Copy to share this link");
+      }
+      return;
+    case "leave":
+      return leaveInvite();
+    case "contribute":
+      return joinOrder(id);
+    case "now":
+      return send("Show me " + mealTime().title.toLowerCase() + " picks");
     case "reload":
       return start();
     case "prev":
@@ -1336,6 +1722,7 @@ async function handle(act, id, b) {
     case "signup":
       return showAuth(true);
     case "logout":
+      if (me.group) await api("groups/current", undefined, "DELETE");
       await api("logout", {});
       session(null);
       return location.reload();
