@@ -1,5 +1,9 @@
 # Twiggy Genie
 
+[Open Genie](https://twiggy-genie-commerce.onrender.com) · [API documentation](https://twiggy-genie-commerce.onrender.com/docs)
+
+The hosted MCP endpoint is `https://twiggy-genie-commerce.onrender.com/mcp`. The free service may need a minute to wake up. Use a sample address because checkout is simulated and accounts can reset on redeploy.
+
 Find a meal, adjust portions and review a cart by chat or from a remote MCP client. The supplied catalogue covers 120 restaurants and 3,000 dishes in six Indian cities. Accounts, carts and orders are stored in SQLite. Delivery is simulated. No payment is collected or restaurant contacted.
 
 ## Run
@@ -24,15 +28,15 @@ docker run --rm -p 8081:8081 -v twiggy-data:/data twiggy
 
 ## Connect MCP Inspector
 
-Create an isolated account. Replace the base URL with the deployed HTTPS origin when running remotely.
+Create an isolated account. For a local server, replace the origin below with `http://localhost:8081`.
 
 ```sh
-curl -sS http://localhost:8081/api/eval/token \
+curl -sS https://twiggy-genie-commerce.onrender.com/api/eval/token \
   -H 'Content-Type: application/json' \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
 
-Use Streamable HTTP at `http://localhost:8081/mcp` with header `Authorization: Bearer <token>`. The endpoint accepts the standard MCP initialize, tools/list and tools/call flow. The same bearer token works for POST /api/tools/{name} with tool arguments as JSON. Use /docs for account routes.
+Use Streamable HTTP at the hosted MCP endpoint above or `http://localhost:8081/mcp` with header `Authorization: Bearer <token>`. The endpoint accepts the standard MCP initialize, tools/list and tools/call flow. The same bearer token works for POST /api/tools/{name} with tool arguments as JSON. Use /docs for account routes.
 
 | Tool | Arguments |
 | --- | --- |

@@ -30,6 +30,25 @@ allergy = {"peanut", "tree_nut", "gluten", "soy", "dairy", "shellfish", "egg"}
 Diet = Literal["veg", "nonveg", "jain", "eggetarian"]
 
 
+def normalize_allergens(values: list[str]) -> list[str]:
+    names = set()
+    for raw in values:
+        name = "_".join(raw.lower().replace("-", " ").split()).removesuffix("s")
+        if name == "nut":
+            names.update(("tree_nut", "peanut"))
+        else:
+            names.add("dairy" if name == "milk" else name)
+    if names - allergy:
+        raise ValueError("Unsupported allergen")
+    return sorted(names)
+
+
+def contains_allergen(dish, blocked):
+    return bool(set(blocked).intersection(dish["allergens"])) or (
+        "egg" in blocked and dish["veg_type"] == "egg"
+    )
+
+
 class Profile(BaseModel):
     model_config = ConfigDict(extra="forbid")
     city: str
@@ -50,13 +69,7 @@ class Profile(BaseModel):
     @field_validator("allergens")
     @classmethod
     def normalize(cls, v):
-        names = [
-            {"milk": "dairy", "nuts": "tree_nut"}.get(x, x)
-            for x in (s.lower().strip().replace(" ", "_").rstrip("s") for s in v)
-        ]
-        if set(names) - allergy:
-            raise ValueError("Unsupported allergen")
-        return names + (["peanut"] if any(s.lower() == "nuts" for s in v) else [])
+        return normalize_allergens(v)
 
 
 class Dish(BaseModel):
@@ -151,9 +164,7 @@ def item(p, d, quantity=1):
     )
     check(
         allowed(d, p["diet"])
-        and not set(p["allergens"]).intersection(
-            d["allergens"] + (["egg"] if d["veg_type"] == "egg" else [])
-        ),
+        and not contains_allergen(d, p["allergens"]),
         "Blocked by diet or allergy settings.",
     )
     a, b = centers[p["city"]]
@@ -188,6 +199,8 @@ def search_restaurants(
 ) -> Result:
     """Search open nearby restaurants and safe dishes. Prices in INR per portion, ETA in minutes. Pass dish or restaurant name as query."""
 
+    excluded = normalize_allergens(exclude_allergens)
+
     def search(s):
         found = []
         for rid, r in restaurants.items():
@@ -210,7 +223,7 @@ def search_restaurants(
                     and d["veg_type"] != "veg"
                     or diet
                     and not allowed(d, diet)
-                    or set(exclude_allergens).intersection(d["allergens"])
+                    or contains_allergen(d, excluded)
                     or not min_spice <= d["spice_level"] <= max_spice
                 ):
                     continue
