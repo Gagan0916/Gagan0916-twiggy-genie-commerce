@@ -1,0 +1,9 @@
+FROM python:3.12-slim
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt && useradd -m twiggy && mkdir /data && chown twiggy /data
+COPY *.py index.html ./
+COPY twiggy_genie_v1 ./twiggy_genie_v1
+ENV DATABASE=/data/twiggy.db
+USER twiggy
+CMD ["sh","-c","exec python -m uvicorn main:app --host 0.0.0.0 --port ${PORT:-8081}"]
