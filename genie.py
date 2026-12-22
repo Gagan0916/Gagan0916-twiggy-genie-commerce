@@ -4,7 +4,8 @@ from commerce import tools, run, restaurants, dishes, allergy, check
 
 
 class Genie:
-    def __init__(self):
+    def __init__(self, veg_only=False):
+        self.veg_only = veg_only
         self.trace = []
 
     def call(self, name, **args):
@@ -92,10 +93,17 @@ class Genie:
             return int(m[1]) if m else default
 
         budget = number(
-            r"(?:under|below|within|budget|up to|₹)\s*₹?\s*(\d+)",
+            r"(?:under|below|within|budget|up to|₹)\s*₹?\s*(\d+)\b(?!\s*min)",
             p["budget"] if n == 1 else 100000,
         )
         eta = number(r"(\d+)\s*min", None)
+        if s["cart"] and not swap:
+            if n == 1 or re.search(
+                r"(?:under|below|within|budget|up to|₹)\s*₹?\s*\d+\b(?!\s*min)", t
+            ):
+                budget -= sum(dishes[k]["price"] * qty for k, qty in s["cart"].items())
+            if budget <= 0:
+                return "Your cart already reaches this budget. Should I swap a dish instead?"
         blocked = set(p["allergens"])
         for a in allergy | {"milk", "nuts"}:
             word = a.replace("_", " ")
@@ -130,6 +138,7 @@ class Genie:
             )
         )
         opts = dict(
+            veg=self.veg_only,
             diet=diet,
             exclude_allergens=list(blocked),
             max_price=budget // max(n, 1),
@@ -167,6 +176,7 @@ class Genie:
                 opts[k] = v
         if (
             not inferred
+            and eta is None
             and not keys
             and not names
             and not swap
@@ -183,13 +193,31 @@ class Genie:
         choices = [
             (d, r)
             for r in results.restaurants
+            if swap
+            or not s["cart"]
+            or r.id == dishes[next(iter(s["cart"]))]["restaurant_id"]
             for d in r.matches
             if keys.issubset(
                 set(re.findall("[a-z]+", (d.name + " " + r.cuisine).lower()))
             )
         ]
         if not choices:
+            if s["cart"] and not swap:
+                return "No match at your current restaurant within these limits. Would you like to change the cart?"
             return "No safe match within those limits. Would you like another dish or a different price range?"
+        if re.search(r"\b(show|list|compare|options|suggestions)\b", t):
+            alternatives = {}
+            for dish, restaurant in choices:
+                label = dish.name.split(" (")[0]
+                if label not in alternatives or dish.price < alternatives[label].price:
+                    alternatives[label] = dish
+            picks = sorted(alternatives.values(), key=lambda d: d.price)[:3]
+            return (
+                " · ".join(
+                    f"{d.name} for ₹{d.price} ({d.eta_minutes} min)" for d in picks
+                )
+                + ". Which dish would you like?"
+            )
         d, r = max(
             choices,
             key=lambda pair: pair[0].rating

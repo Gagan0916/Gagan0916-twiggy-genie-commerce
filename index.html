@@ -1,93 +1,167 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Twiggy • Genie</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#faf8f2;color:#202b25;font:16px/1.5 system-ui}header,main{max-width:1160px;margin:auto;padding:20px 4%}header,footer,.line{display:flex;align-items:center;gap:10px}header{justify-content:space-between}b.logo{font:bold italic 34px Georgia;letter-spacing:-2px;color:#e94310}button,input,select{font:inherit;color:inherit;background:white;border:1px solid #dddcd4;border-radius:14px;padding:11px 15px;min-width:0}button{cursor:pointer;font-weight:600;font-size:14px}button:hover{border-color:#e94310}button:disabled{opacity:.45}.primary{background:#213e31;color:white;border:0}h1{font:normal clamp(38px,5vw,64px)/1.04 Georgia;letter-spacing:-2px;margin:14px 0}h2{font:normal 29px Georgia;margin:0 0 12px}small,label{display:block;color:#59675f;font-size:13px}main{display:grid;grid-template-columns:1.8fr 1fr;gap:22px}section,aside,form{background:white;border-radius:26px;padding:26px;border:1px solid #e7e3db}section{display:flex;flex-direction:column;height:76vh;min-height:480px}aside{align-self:start}#feed{flex:1;overflow:auto;padding:8px 4px}footer{margin-top:16px}input{flex:1;width:100%}.hero{padding:8% 7%;background:#ffddae;border-radius:32px;overflow:hidden;position:relative}.hero svg{width:85%;display:block;margin:auto}.tag{font-size:12px;font-weight:bold;letter-spacing:2px;color:#9b3817}form input,select{width:100%;margin:4px 0 11px}form button{width:100%;margin-top:8px}.bubble{padding:13px 17px;margin:10px 0;border-radius:17px;background:#f5f4ed;max-width:88%;overflow-wrap:anywhere}.me{background:#ffdfc6;margin-left:auto;width:fit-content}.line{justify-content:space-between;margin:15px 0}.chip{margin:4px 3px;font-weight:500}.orange{background:#ef501e;color:white;border:none}#error{color:#b12f0b;text-align:center}[hidden]{display:none!important}@media(max-width:760px){main{grid-template-columns:1fr;padding-top:0}.hero svg{display:none}.hero{padding:20px}section{height:66vh;padding:15px}header button{padding:8px}aside{padding:18px}}
-</style>
-<header><b class="logo">twiggy.</b><div id="nav" hidden><button id="settings"></button> <button id="out">Sign out</button></div></header>
-<div id="error" role="alert"></div>
-<main id="auth">
-<div class="hero"><span class="tag">✦ GENIE &nbsp; / &nbsp; FOOD ASSISTANT</span><h1>What are you<br>hungry for?</h1>Tell Genie your cravings, budget and dietary needs.
-<svg viewBox="0 0 440 245" aria-hidden="true"><ellipse cx="217" cy="221" rx="147" ry="13" fill="#e9ad73"/><g stroke="#20372a" stroke-width="5" stroke-linejoin="round"><path d="M246 117L368 9M268 117L400 30" stroke-width="10"/><ellipse cx="211" cy="115" rx="158" ry="43" fill="#fff4d7"/><path d="M82 121Q65 41 132 76Q136 20 194 66Q251 19 272 83Q315 46 341 121" fill="#89af5d"/><g fill="#ffb936"><path d="M116 121Q149 20 213 120M151 123Q197 3 257 121M204 125Q246 35 297 122"/></g><circle cx="290" cy="99" r="28" fill="tomato"/><path d="M52 113Q75 227 211 220Q341 226 370 113Q214 169 52 113Z" fill="#ff5827"/><path d="M174 162v12m67-12v12m-50 4q17 23 34 0" fill="none" stroke-linecap="round"/><path d="M52 13Q55 47 82 48Q54 50 52 80Q49 51 22 48Q49 45 52 13Z" fill="white"/></g></svg>
-<small>Six cities · Simulated delivery · No payment collected</small></div>
-<form id="account"><h2 id="heading">Create account</h2><div id="credentials"><label>Email<input id="email" type="email" required></label><label>Password<input id="password" type="password" minlength="10" required placeholder="10 or more characters"></label></div>
-<div id="fields"><div class="line"><label>City<select id="city"></select></label><label>Diet<select id="diet"><option value="veg">Vegetarian</option><option value="jain">Jain</option><option value="eggetarian">Eggetarian</option><option value="nonveg">Non-veg</option></select></label></div>
-<label>Delivery address<input id="address" required></label><label>Allergies · comma separated<input id="allergens" placeholder="peanut, dairy, egg"></label><small>Also supported — gluten, soy, shellfish, tree_nut</small><label>Budget (₹)<input id="budget" type="number" value="500" min="1" required></label><button type="button" id="geo">Use my location for ETA</button></div>
-<button class="primary" id="submit">Create account</button><button type="button" id="toggle">Already registered? Sign in</button></form></main>
-<main id="shop" hidden><section><h2>✦ Genie</h2><small id="prefs"></small><div id="feed" aria-live="polite"></div><div><button class="chip">Spicy under ₹300</button><button class="chip">My usual</button><button class="chip">Track order</button></div><footer><button id="mic" title="Voice input">Mic</button><input id="message" placeholder="Ask Genie…" maxlength="800"><button id="send" class="orange">Send ↑</button></footer></section>
-<aside><h2>Your cart</h2><div id="items"></div><button id="review" class="primary">Review order</button><p><small>Simulated delivery. Allergen checks rely on menu labels and cannot verify cross-contact.</small></p><button id="browse">Browse menus</button> <button id="speak">Audio off</button><div id="list"></div></aside></main>
-<script>
-const $=id=>document.getElementById(id),node=(parent,tag,text,cls='')=>{let e=document.createElement(tag);e.textContent=text;e.className=cls;parent.append(e);return e}
-let token=sessionStorage.token,mode='signup',coords={},stream,busy=false,audio=false
-for(let name of ['Bengaluru','Mumbai','Delhi','Hyderabad','Chennai','Pune'])node($('city'),'option',name)
-async function api(path,data,method){
- $('error').textContent=''
- let r=await fetch('/api/'+path,{headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},method:method||(data?'POST':'GET'),body:JSON.stringify(data)})
- if(!r.ok){let d=(await r.json()).detail;throw Error(typeof d=='string'?d:d[0]?.msg||'Request failed')}
- return path=='chat'?r:r.json()
-}
-window.onunhandledrejection=e=>$('error').textContent=e.reason.message
-function screen(m){
- mode=m;$('auth').hidden=m=='shop';$('shop').hidden=m!='shop';$('nav').hidden=!token
- $('fields').hidden=m=='login';$('credentials').hidden=m=='profile'
- document.querySelectorAll('#account input').forEach(i=>i.disabled=!!i.closest('[hidden]'))
- $('heading').textContent=$('submit').textContent={login:'Sign in',signup:'Create account',profile:'Save and clear cart'}[m]||''
- $('toggle').textContent=m=='login'?'Create account':m=='profile'?'Back':'Already registered? Sign in'
-}
-$('toggle').onclick=()=>screen(mode=='login'?'signup':mode=='profile'?'shop':'login')
-$('geo').onclick=()=>navigator.geolocation.getCurrentPosition(p=>{coords={lat:p.coords.latitude,lng:p.coords.longitude};$('geo').textContent='Location saved'},()=>alert('Location unavailable'))
-$('account').onsubmit=async e=>{
- e.preventDefault()
- let profile={...coords,city:$('city').value,diet:$('diet').value,address:$('address').value,budget:+$('budget').value,allergens:$('allergens').value.split(',').map(x=>x.trim()).filter(Boolean)}
- if(mode=='profile')await api('profile',profile,'PUT')
- else token=sessionStorage.token=(await api(mode,{email:$('email').value,password:$('password').value,profile})).token
- $('password').value='';await init()
-}
-$('out').onclick=async()=>{await api('logout',{});sessionStorage.clear();location.reload()}
-$('settings').onclick=()=>screen('profile')
-function bubble(text,cls='bubble'){let e=node($('feed'),'div',text,cls);e.scrollIntoView({block:'nearest'});return e}
-async function init(){
- let p=await api('profile')
- screen('shop');$('feed').replaceChildren();$('list').replaceChildren()
- for(let k of ['city','address','budget','diet','allergens'])$(k).value=p[k]
- coords={lat:p.lat,lng:p.lng}
- $('settings').textContent=p.city+' · Profile';$('prefs').textContent=p.diet+' · ₹'+p.budget+' budget · '+(p.allergens.length?'Avoid '+p.allergens.join(', '):'No listed allergies')
- bubble('What sounds good today? Try “Find a mild lunch” or browse nearby menus.')
- await cart();stream?.abort();stream=new AbortController();listen(stream.signal)
-}
-async function listen(signal){
- try{let res=await fetch('/api/events',{headers:{Authorization:'Bearer '+token},signal})
- for await(let block of res.body.pipeThrough(new TextDecoderStream()))for(let line of block.split('\n'))if(line.startsWith('data:'))bubble('Order '+line.slice(6,26)+' · '+line.slice(26),'tag')
- }catch(e){if(!signal.aborted)setTimeout(()=>listen(signal),5000)}
-}
-async function cart(){
- let c=await api('tools/view_cart',{}),box=$('items');box.replaceChildren()
- for(let i of c.items){node(box,'strong',i.name);let row=node(box,'div','','line')
- for(let n of [-1,0,1])if(n)node(row,'button',n>0?'+':'−').onclick=async()=>{await api('tools/add_to_cart',{dish_id:i.id,quantity:i.quantity+n,mode:'set'});await cart()}
- else node(row,'span',i.quantity+' × ₹'+i.price)}
- node(box,'p',c.total?'₹'+c.total+' · '+c.eta_minutes+' min':'No items yet.');$('review').disabled=!c.total
-}
-$('browse').onclick=async()=>{
- let box=$('list');if(box.childElementCount)return box.replaceChildren()
- for(let r of (await api('tools/search_restaurants',{})).restaurants){
- let group=node(box,'details','');node(group,'summary',r.name+' ★ '+r.rating)
- for(let i of r.matches)node(group,'button',i.name+' · ₹'+i.price+' · '+i.eta_minutes+' min +','chip').onclick=async()=>{await api('tools/add_to_cart',{dish_id:i.id});await cart()}
- }}
-async function send(text){
- if(busy||!text.trim())return
- busy=true;$('message').value='';bubble(text,'bubble me')
- try{let res=await api('chat',{text}),buffer='',reply
- for await(let part of res.body.pipeThrough(new TextDecoderStream())){
- let lines=(buffer+part).split('\n');buffer=lines.pop()
- for(let line of lines){let v=JSON.parse(line);if(v.tool)bubble('↳ '+v.tool,'tag');else{reply??=bubble('');reply.textContent+=v.word;reply.scrollIntoView({block:'nearest'})}}}
- await cart();if(audio)speechSynthesis.speak(new SpeechSynthesisUtterance(reply.textContent))
- }finally{busy=false}
-}
-$('review').onclick=()=>send('preview')
-$('send').onclick=()=>send($('message').value)
-$('message').onkeydown=e=>{if(e.key=='Enter')$('send').click()}
-document.querySelectorAll('.chip').forEach(b=>b.onclick=()=>send(b.textContent))
-$('speak').onclick=()=>{$('speak').textContent=(audio=!audio)?'Audio on':'Audio off'}
-const Voice=window.SpeechRecognition||window.webkitSpeechRecognition
-$('mic').hidden=!Voice
-$('mic').onclick=()=>{let rec=new Voice();rec.lang='en-IN';rec.onresult=e=>$('message').value=e.results[0][0].transcript;rec.start()}
-if(token)init().catch(()=>{sessionStorage.clear();location.reload()})
-</script></html>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#ffffff" />
+    <meta
+      name="description"
+      content="Discover nearby restaurants, explore menus and find a meal with Twiggy Genie across six Indian cities."
+    />
+    <title>Twiggy • Food delivery with Genie</title>
+    <link rel="icon" href="/static/mark.svg" />
+    <link
+      rel="preload"
+      href="/static/jakarta.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="preload" href="/static/hero.webp" as="image" />
+    <link rel="stylesheet" href="/static/store.css" />
+    <script type="module" src="/static/store.js"></script>
+  </head>
+  <body>
+    <header>
+      <nav class="wrap">
+        <a href="/" class="brand" aria-label="Twiggy home"
+          ><img src="/static/mark.svg" alt="" />Twiggy</a
+        >
+        <span class="line"></span>
+        <button
+          id="location"
+          data-act="location"
+          aria-label="Change delivery location"
+        >
+          <i data-icon="map-pin"></i><span id="city">Bengaluru</span
+          ><i data-icon="chevron-down"></i>
+        </button>
+        <label class="search"
+          ><i data-icon="search"></i
+          ><input
+            type="search"
+            id="query"
+            placeholder="Search for dishes or restaurants"
+            aria-label="Search for dishes or restaurants"
+            autocomplete="off"
+          /><kbd>/</kbd></label
+        >
+        <button
+          class="navlink"
+          id="saved"
+          data-act="saved"
+          aria-label="Saved restaurants"
+        >
+          <i data-icon="heart"></i><span>Saved</span>
+        </button>
+        <button class="navlink" data-act="cart" aria-label="Open cart">
+          <i data-icon="shopping-bag"></i><span>Cart</span
+          ><b id="amount" hidden>0</b>
+        </button>
+        <button id="member" data-act="member">
+          <i data-icon="user-round"></i><span>Sign in</span>
+        </button>
+      </nav>
+    </header>
+    <main class="wrap">
+      <button id="tracking" hidden data-act="orders"></button>
+      <div id="discover">
+        <section class="hero" aria-labelledby="mainTitle">
+          <div class="inside">
+            <div class="genie"><i data-icon="sparkles"></i> Ask Genie</div>
+            <h1 id="mainTitle">What are you <em>craving?</em></h1>
+            <form class="ask" id="heroAsk">
+              <input
+                id="prompt"
+                placeholder="Try “Something spicy under ₹300”"
+                aria-label="Ask Genie to find food"
+                maxlength="800"
+                autocomplete="off"
+              />
+              <button
+                type="button"
+                class="voice"
+                data-act="mic"
+                data-id="prompt"
+                aria-label="Speak your request"
+              >
+                <i data-icon="mic"></i>
+              </button>
+              <button class="send" aria-label="Ask Genie">
+                <i data-icon="arrow-right"></i>
+              </button>
+            </form>
+            <div class="suggest">
+              <button data-act="suggest" data-id="Something spicy under ₹300">
+                <i data-icon="flame"></i>Spicy under ₹300
+              </button>
+              <button
+                data-act="suggest"
+                data-id="Find me a meal within 30 minutes"
+              >
+                <i data-icon="clock"></i>Under 30 min
+              </button>
+              <button data-act="suggest" data-id="A vegetarian lunch">
+                <i data-icon="leaf"></i>Veg lunch
+              </button>
+            </div>
+          </div>
+        </section>
+        <section class="pick" id="pick">
+          <div class="heading">
+            <h2>Explore by dish</h2>
+            <div class="arrows">
+              <button data-act="prev" aria-label="Previous dishes">
+                <i data-icon="arrow-left"></i>
+              </button>
+              <button data-act="next" aria-label="Next dishes">
+                <i data-icon="arrow-right"></i>
+              </button>
+            </div>
+          </div>
+          <div class="rail" id="rail"></div>
+        </section>
+      </div>
+      <section id="restaurants">
+        <div class="heading toplist">
+          <h2 id="title">Restaurants near you</h2>
+          <div class="tools">
+            <button data-act="veg" id="veg" aria-pressed="false">
+              <span class="switch"></span>Veg only
+            </button>
+            <button data-act="filters" id="filters">
+              <i data-icon="sliders-horizontal"></i>Filters
+            </button>
+            <button data-act="sort" id="sort">
+              <i data-icon="arrow-up-down"></i><span>Sort by</span
+              ><i data-icon="chevron-down"></i>
+            </button>
+          </div>
+        </div>
+        <div id="applied"></div>
+        <div id="grid" aria-live="polite">
+          <div class="skeleton"></div>
+          <div class="skeleton"></div>
+          <div class="skeleton"></div>
+          <div class="skeleton"></div>
+        </div>
+      </section>
+      <footer>
+        Menu photos are illustrative. Delivery is simulated. No payment is
+        collected.<button data-act="profile">Food preferences</button
+        ><button data-act="orders">My orders</button>
+      </footer>
+    </main>
+    <div id="dock"></div>
+    <dialog id="panel" aria-labelledby="panelTitle">
+      <div class="panelbody" id="panelBody"></div>
+    </dialog>
+    <div id="notice" role="status" hidden></div>
+    <noscript
+      >Enable JavaScript to browse restaurants and order with Genie.</noscript
+    >
+  </body>
+</html>

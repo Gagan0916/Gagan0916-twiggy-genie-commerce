@@ -134,6 +134,14 @@ def check(ok, msg):
         raise ValueError(msg)
 
 
+def read_state():
+    with db() as c:
+        row = c.execute(
+            "SELECT state FROM users WHERE id=?", (identity.get(),)
+        ).fetchone()
+    return json.loads(row[0])
+
+
 def run(fn, **kwargs):
     with db() as c:
         c.execute("BEGIN IMMEDIATE")
@@ -163,8 +171,7 @@ def item(p, d, quantity=1):
         "Restaurant closed or outside your city.",
     )
     check(
-        allowed(d, p["diet"])
-        and not contains_allergen(d, p["allergens"]),
+        allowed(d, p["diet"]) and not contains_allergen(d, p["allergens"]),
         "Blocked by diet or allergy settings.",
     )
     a, b = centers[p["city"]]
@@ -199,49 +206,76 @@ def search_restaurants(
 ) -> Result:
     """Search open nearby restaurants and safe dishes. Prices in INR per portion, ETA in minutes. Pass dish or restaurant name as query."""
 
+    return browse(
+        read_state()["profile"],
+        query,
+        cuisine,
+        veg,
+        max_price,
+        min_rating,
+        max_eta,
+        diet,
+        exclude_allergens,
+        min_spice,
+        max_spice,
+    )
+
+
+def browse(
+    profile: dict,
+    query: str = "",
+    cuisine: str = "",
+    veg: bool = False,
+    max_price: int | None = None,
+    min_rating: float = 0,
+    max_eta: int | None = None,
+    diet: Diet | None = None,
+    exclude_allergens: list[str] = [],
+    min_spice: int = 1,
+    max_spice: int = 5,
+) -> Result:
+    """Search open nearby restaurants and safe dishes. Prices in INR per portion, ETA in minutes. Pass dish or restaurant name as query."""
+
     excluded = normalize_allergens(exclude_allergens)
 
-    def search(s):
-        found = []
-        for rid, r in restaurants.items():
+    found = []
+    for rid, r in restaurants.items():
+        if (
+            r["city"] != profile["city"]
+            or not r["is_open"]
+            or r["rating"] < min_rating
+            or cuisine.lower() not in r["cuisine"].lower()
+        ):
+            continue
+        matches = []
+        for d in menus[rid]:
             if (
-                r["city"] != s["profile"]["city"]
-                or not r["is_open"]
-                or r["rating"] < min_rating
-                or cuisine.lower() not in r["cuisine"].lower()
+                query.lower()
+                not in (r["name"] + " " + r["cuisine"] + " " + d["name"]).lower()
             ):
                 continue
-            matches = []
-            for d in menus[rid]:
-                if (
-                    query.lower()
-                    not in (r["name"] + " " + r["cuisine"] + " " + d["name"]).lower()
-                ):
-                    continue
-                if (
-                    veg
-                    and d["veg_type"] != "veg"
-                    or diet
-                    and not allowed(d, diet)
-                    or contains_allergen(d, excluded)
-                    or not min_spice <= d["spice_level"] <= max_spice
-                ):
-                    continue
-                try:
-                    x = item(s["profile"], d)
-                except ValueError:
-                    continue
-                if (max_price is None or x.price <= max_price) and (
-                    max_eta is None or x.eta_minutes <= max_eta
-                ):
-                    matches.append(x)
-            if matches:
-                found.append(
-                    Restaurant(**r, matches=sorted(matches, key=lambda i: -i.rating))
-                )
-        return Result(restaurants=sorted(found, key=lambda r: -r.rating))
-
-    return run(search)
+            if (
+                veg
+                and d["veg_type"] != "veg"
+                or diet
+                and not allowed(d, diet)
+                or contains_allergen(d, excluded)
+                or not min_spice <= d["spice_level"] <= max_spice
+            ):
+                continue
+            try:
+                x = item(profile, d)
+            except ValueError:
+                continue
+            if (max_price is None or x.price <= max_price) and (
+                max_eta is None or x.eta_minutes <= max_eta
+            ):
+                matches.append(x)
+        if matches:
+            found.append(
+                Restaurant(**r, matches=sorted(matches, key=lambda i: -i.rating))
+            )
+    return Result(restaurants=sorted(found, key=lambda r: -r.rating))
 
 
 @mcp.tool()
@@ -272,7 +306,7 @@ def cart(s):
 @mcp.tool()
 def view_cart() -> Result:
     """Read current cart."""
-    return run(cart)
+    return cart(read_state())
 
 
 @mcp.tool()
@@ -332,6 +366,10 @@ def place_order(confirmation_id: str, extra_confirmed: bool = False) -> Result:
             and p["expires_at"] > time.time(),
             "Preview again. Confirmation invalid or expired.",
         )
+        check(
+            not s.get("guest") or s["profile"]["address"].strip(),
+            "Add a delivery area before checkout.",
+        )
         r = cart(s)
         check(
             r.model_dump()["items"] == p["items"] and r.total == p["total"],
@@ -374,7 +412,7 @@ def status(s, oid, cancel=False):
 @mcp.tool()
 def track_order(order_id: str = "") -> Result:
     """Look up an order or the latest order."""
-    return run(status, oid=order_id)
+    return status(read_state(), order_id)
 
 
 @mcp.tool()
