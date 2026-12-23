@@ -1,6 +1,7 @@
 import json, math, time, secrets, os, sqlite3, hashlib
 from contextvars import ContextVar
-from typing import Literal
+from locations import add_branches
+from typing import Annotated, Literal
 from pydantic import BaseModel, Field, ConfigDict, field_validator
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
@@ -23,9 +24,10 @@ restaurants = catalog("restaurants")
 for r in restaurants.values():
     r.pop("description")
 dishes = catalog("dishes")
-menus = {
-    k: [d for d in dishes.values() if d["restaurant_id"] == k] for k in restaurants
-}
+menus = {k: [] for k in restaurants}
+for d in dishes.values():
+    menus[d["restaurant_id"]].append(d)
+add_branches(centers, restaurants, dishes, menus)
 allergy = {"peanut", "tree_nut", "gluten", "soy", "dairy", "shellfish", "egg"}
 Diet = Literal["veg", "nonveg", "jain", "eggetarian"]
 
@@ -54,17 +56,34 @@ class Profile(BaseModel):
     city: str
     diet: Diet
     address: str = Field(default="", max_length=300)
+    locality: str = Field(default="", max_length=100)
+    pin: str = Field(default="", pattern=r"^(?:[1-9][0-9]{5})?$")
     budget: int = Field(default=500, gt=0)
     allergens: list[str] = []
     lat: float | None = Field(None, ge=-90, le=90)
     lng: float | None = Field(None, ge=-180, le=180)
 
+    @field_validator("diet", mode="before")
+    @classmethod
+    def diet_name(cls, value):
+        if isinstance(value, str):
+            return value.strip().lower().replace("-", "").replace(" ", "")
+        return value
+
+    @field_validator("address", "locality")
+    @classmethod
+    def clean_text(cls, v):
+        v = " ".join(v.split())
+        if v and not any(c.isalnum() for c in v):
+            raise ValueError("Enter an address or landmark.")
+        return v
+
     @field_validator("city")
     @classmethod
     def valid(cls, v):
-        if v.title() not in centers:
+        if v.strip().title() not in centers:
             raise ValueError("Unknown city")
-        return v.title()
+        return v.strip().title()
 
     @field_validator("allergens")
     @classmethod
@@ -79,6 +98,7 @@ class Dish(BaseModel):
     price: int
     rating: float
     prep_minutes: int
+    travel_minutes: int = 0
     eta_minutes: int
     veg_type: str
     jain_friendly: bool
@@ -110,6 +130,9 @@ class Result(BaseModel):
     order_id: str | None = None
     status: str | None = None
     address: str | None = None
+    checkout: str | None = None
+    payment_status: str | None = None
+    approved: bool = False
 
 
 def db():
@@ -179,8 +202,12 @@ def item(p, d, quantity=1):
     if p.get("lat") != None and p.get("lng") != None:
         a, b = p["lat"], p["lng"]
     km = 111 * math.hypot(a - r["lat"], (b - r["lng"]) * math.cos(math.radians(a)))
+    travel = math.ceil(km * 3)
     return Dish(
-        **d, quantity=quantity, eta_minutes=d["prep_minutes"] + math.ceil(km * 3)
+        **d,
+        quantity=quantity,
+        travel_minutes=travel,
+        eta_minutes=d["prep_minutes"] + travel
     )
 
 
@@ -197,13 +224,13 @@ def search_restaurants(
     query: str = "",
     cuisine: str = "",
     veg: bool = False,
-    max_price: int | None = None,
-    min_rating: float = 0,
-    max_eta: int | None = None,
+    max_price: Annotated[int, Field(ge=0)] | None = None,
+    min_rating: Annotated[float, Field(ge=0, le=5)] = 0,
+    max_eta: Annotated[int, Field(ge=0)] | None = None,
     diet: Diet | None = None,
     exclude_allergens: list[str] = [],
-    min_spice: int = 1,
-    max_spice: int = 5,
+    min_spice: Annotated[int, Field(ge=0, le=5)] = 0,
+    max_spice: Annotated[int, Field(ge=0, le=5)] = 5,
 ) -> Result:
     """Search open nearby restaurants and safe dishes. Prices in INR per portion, ETA in minutes. Pass dish or restaurant name as query."""
 
@@ -232,7 +259,7 @@ def browse(
     max_eta: int | None = None,
     diet: Diet | None = None,
     exclude_allergens: list[str] = [],
-    min_spice: int = 1,
+    min_spice: int = 0,
     max_spice: int = 5,
 ) -> Result:
     """Search open nearby restaurants and safe dishes. Prices in INR per portion, ETA in minutes. Pass dish or restaurant name as query."""
@@ -282,15 +309,24 @@ def browse(
 @mcp.tool()
 def get_menu(restaurant_id: str) -> Result:
     """List eligible menu items by restaurant ID."""
-    return Result(
-        dishes=next(
-            (
-                r.matches
-                for r in search_restaurants().restaurants
-                if r.id == restaurant_id
-            ),
-            [],
+    profile = read_state()["profile"]
+    available = []
+    for dish in menus.get(restaurant_id, []):
+        try:
+            available.append(item(profile, dish))
+        except ValueError:
+            continue
+    return Result(dishes=sorted(available, key=lambda d: -d.rating))
+
+
+def delivery_address(profile):
+    return (
+        ", ".join(
+            filter(
+                None, (profile["address"], profile.get("locality"), profile.get("pin"))
+            )
         )
+        or profile["city"]
     )
 
 
@@ -300,7 +336,7 @@ def cart(s):
         items=items,
         total=sum(i.price * i.quantity for i in items),
         eta_minutes=max((i.eta_minutes for i in items), default=0),
-        address=s["profile"]["address"] or s["profile"]["city"],
+        address=delivery_address(s["profile"]),
     )
 
 
@@ -312,21 +348,44 @@ def view_cart() -> Result:
 
 @mcp.tool()
 def add_to_cart(
-    dish_id: str, quantity: int = 1, mode: Literal["add", "set", "replace"] = "add"
+    dish_id: str = "",
+    quantity: Annotated[int, Field(ge=0, le=99)] = 1,
+    mode: Literal["add", "set", "replace", "swap", "restore"] = "add",
+    replace_dish_id: str = "",
+    order_id: str = "",
 ) -> Result:
-    """Add portions. Set quantity zero to remove. Replace overwrites the whole cart."""
+    """Add dish_id, set its quantity (zero removes), or replace the cart. Swap changes only replace_dish_id. Restore uses just order_id with an empty cart and never places an order."""
 
     def edit(s):
-        check(dish_id in dishes and 0 <= quantity <= 99, "Invalid dish or quantity.")
-        if mode == "replace":
-            s["cart"] = {}
-        c = s["cart"]
-        n = quantity + (c.get(dish_id, 0) if mode == "add" else 0)
-        check(n <= 99, "Maximum 99 portions.")
-        if n:
-            c[dish_id] = n
+        check(bool(replace_dish_id) == (mode == "swap"), "Specify one dish to swap.")
+        check(
+            bool(order_id) == (mode == "restore"), "Order ID required only for restore."
+        )
+        if mode == "restore":
+            check(not dish_id and quantity == 1, "Use just order_id to restore a cart.")
+            check(not s["cart"], "Clear your cart before reordering.")
+            check(order_id in s["orders"], "Order not found.")
+            s["cart"] = {i["id"]: i["quantity"] for i in s["orders"][order_id]["items"]}
+            s.pop("group", None)
         else:
-            c.pop(dish_id, None)
+            check(
+                dish_id in dishes and 0 <= quantity <= 99, "Invalid dish or quantity."
+            )
+            if mode == "replace":
+                s["cart"] = {}
+            c = s["cart"]
+            if mode == "swap":
+                check(
+                    replace_dish_id in c and quantity > 0,
+                    "Cart changed. Which dish should I swap?",
+                )
+                del c[replace_dish_id]
+            n = quantity + (c.get(dish_id, 0) if mode in ("add", "swap") else 0)
+            check(n <= 99, "Maximum 99 portions.")
+            if n:
+                c[dish_id] = n
+            else:
+                c.pop(dish_id, None)
         result = cart(s)
         check(
             len({i.restaurant_id for i in result.items}) <= 1,
@@ -336,7 +395,7 @@ def add_to_cart(
             i.restaurant_id != s["group"]["rid"] for i in result.items
         ):
             s.pop("group")
-        if not c or mode == "replace":
+        if not s["cart"] or mode in ("replace", "restore"):
             s.pop("limits", None)
         s.pop("options", None)
         s.pop("preview", None)
@@ -344,6 +403,10 @@ def add_to_cart(
         return result
 
     return run(edit)
+
+
+def checkout_mode():
+    return os.getenv("CHECKOUT_MODE", "demo")
 
 
 @mcp.tool()
@@ -358,49 +421,67 @@ def preview_order() -> Result:
         )
         r.requires_extra_confirmation = r.total > r.confirmation_limit
         r.confirmation_id = secrets.token_urlsafe(32)
+        r.checkout = checkout_mode()
+        check(r.checkout in ("demo", "stripe_test"), "Checkout unavailable.")
         r.expires_at = time.time() + 300
         s["preview"] = r.model_dump()
+        s.pop("pending", None)
         return r
 
     return run(preview)
 
 
+def cart_for_confirmation(s, confirmation_id):
+    p = s.get("preview")
+    check(
+        p
+        and p["confirmation_id"] == confirmation_id
+        and p["expires_at"] > time.time()
+        and p.get("checkout") == checkout_mode(),
+        "Preview again. Confirmation invalid or expired.",
+    )
+    check(
+        (s.get("evaluation") and checkout_mode() == "demo")
+        or s["profile"]["address"].strip(),
+        "Add a delivery address before checkout.",
+    )
+    r = cart(s)
+    check(
+        r.model_dump()["items"] == p["items"]
+        and r.total == p["total"]
+        and r.address == p["address"],
+        "Cart changed.",
+    )
+    return p, r
+
+
+def commit_order(s, r):
+    r.order_id = secrets.token_hex(10)
+    r.status = "PLACED"
+    s["orders"][r.order_id] = dict(r.model_dump(), created=time.time())
+    s["cart"] = {}
+    for key in ("group", "limits", "options", "preview", "pending"):
+        s.pop(key, None)
+    return r
+
+
 @mcp.tool()
 def place_order(confirmation_id: str, extra_confirmed: bool = False) -> Result:
-    """Only after explicit approval. For expensive orders call once then request a second yes before retrying with extra_confirmed."""
+    """Only after explicit approval. For expensive orders ask twice. Test checkout requires payment verification on the site."""
 
     def place(s):
-        p = s.get("preview")
-        check(
-            p
-            and p["confirmation_id"] == confirmation_id
-            and p["expires_at"] > time.time(),
-            "Preview again. Confirmation invalid or expired.",
-        )
-        check(
-            not s.get("guest") or s["profile"]["address"].strip(),
-            "Add a delivery area before checkout.",
-        )
-        r = cart(s)
-        check(
-            r.model_dump()["items"] == p["items"] and r.total == p["total"],
-            "Cart changed.",
-        )
+        p, r = cart_for_confirmation(s, confirmation_id)
         if p["requires_extra_confirmation"] and not (
             p.get("asked") and extra_confirmed
         ):
             p["asked"] = True
             return Result(**p)
-        r.order_id = secrets.token_hex(10)
-        r.status = "PLACED"
-        s["orders"][r.order_id] = dict(r.model_dump(), created=time.time())
-        s["cart"] = {}
-        s.pop("group", None)
-        s.pop("limits", None)
-        s.pop("options", None)
-        s.pop("preview")
-        s.pop("pending", None)
-        return r
+        if p["checkout"] == "stripe_test":
+            p["approved"] = True
+            return Result(**p)
+        check(p["checkout"] == "demo", "Checkout unavailable.")
+        r.payment_status = "demo"
+        return commit_order(s, r)
 
     return run(place)
 
@@ -416,7 +497,7 @@ def status(s, oid, cancel=False):
             "PREPARING",
             "OUT_FOR_DELIVERY",
             "DELIVERED",
-        ][min(4, int((time.time() - o["created"]) / 60))]
+        ][max(0, min(4, int((time.time() - o["created"]) / 60)))]
     if cancel:
         check(o["status"] in ("PLACED", "ACCEPTED"), "Cancellation window closed.")
         o["status"] = "CANCELLED"

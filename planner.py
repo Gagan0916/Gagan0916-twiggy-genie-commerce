@@ -13,13 +13,15 @@ class Plan(BaseModel):
     max_price: int | None = Field(default=None, gt=0)
     max_eta: int | None = Field(default=None, gt=0)
     diet: Literal["veg", "jain", "eggetarian", "nonveg"] | None = None
-    min_spice: int = Field(default=1, ge=1, le=5)
-    max_spice: int = Field(default=5, ge=1, le=5)
+    min_spice: int = Field(default=0, ge=0, le=5)
+    max_spice: int = Field(default=5, ge=0, le=5)
 
 
-def plan(text):
+def plan(text, usage):
     if not os.getenv("OPENAI_API_KEY"):
         return {}
+    # No pricing assumptions about a custom endpoint or model.
+    usage.update(model_calls=1, cost_usd=None)
     try:
         r = httpx.post(
             os.getenv("MODEL_URL", "https://api.openai.com/v1/chat/completions"),
@@ -30,7 +32,7 @@ def plan(text):
                 "messages": [
                     {
                         "role": "system",
-                        "content": "Translate the meal request into search_restaurants filters. Use only explicit constraints. Use singular English dish name in query or empty for generic requests. INR per serving. ETA in minutes. Spice 1 mild to 5 hottest.",
+                        "content": "Translate the meal request into search_restaurants filters. Use only explicit constraints. Use singular English dish name in query or empty for generic requests. INR per serving. ETA in minutes. Spice 0 mild to 5 hottest.",
                     },
                     {"role": "user", "content": text},
                 ],
@@ -46,9 +48,20 @@ def plan(text):
                 "tool_choice": "required",
             },
         )
-        args = r.raise_for_status().json()["choices"][0]["message"]["tool_calls"][0][
-            "function"
-        ]["arguments"]
+        response = r.raise_for_status().json()
+        tokens = response.get("usage") or {}
+        try:
+            usage["cost_usd"] = (
+                tokens["prompt_tokens"]
+                * float(os.environ["MODEL_INPUT_USD_PER_MILLION"])
+                + tokens["completion_tokens"]
+                * float(os.environ["MODEL_OUTPUT_USD_PER_MILLION"])
+            ) / 1_000_000
+        except (KeyError, TypeError, ValueError):
+            pass
+        args = response["choices"][0]["message"]["tool_calls"][0]["function"][
+            "arguments"
+        ]
         return Plan.model_validate_json(args).model_dump(
             exclude_defaults=True, exclude_none=True
         )

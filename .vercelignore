@@ -1,0 +1,14 @@
+.env*
+*.db*
+__pycache__/
+.venv/
+*.py
+docs/
+tests/
+scripts/
+twiggy_genie_v1/
+Dockerfile
+render.yaml
+requirements.txt
+*.md
+dist/

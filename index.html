@@ -6,10 +6,10 @@
       name="viewport"
       content="width=device-width,initial-scale=1,viewport-fit=cover"
     />
-    <meta name="theme-color" content="#fffaf0" />
+    <meta name="theme-color" content="#ef402e" />
     <meta
       name="description"
-      content="Discover nearby restaurants, explore menus and find a meal with Twiggy Genie across six Indian cities."
+      content="Discover nearby restaurants, explore menus and find a meal with Twiggy Genie across 36 Indian cities."
     />
     <title>Twiggy • Food delivery with Genie</title>
     <link rel="icon" href="/static/mark.svg" />
@@ -20,11 +20,149 @@
       type="font/woff2"
       crossorigin
     />
-    <link rel="preload" href="/static/rider.webp" as="image" />
+    <link
+      rel="preload"
+      href="/static/bricolage.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
     <link rel="stylesheet" href="/static/store.css" />
+    <link rel="stylesheet" href="/static/entry.css" />
     <script type="module" src="/static/store.js"></script>
   </head>
-  <body>
+  <body data-entry="splash">
+    <section id="entry" aria-label="Twiggy">
+      <div class="entrySky">
+        <div class="entryScene" aria-hidden="true">
+          <div class="neighbourhood"></div>
+          <svg
+            class="skyStars"
+            viewBox="0 0 600 700"
+            preserveAspectRatio="none"
+            fill="currentColor"
+          >
+            <path
+              d="M85 194q3 17 16 19-13 2-16 20-2-18-16-20 14-2 16-19ZM480 293q2 22 19 25-17 2-19 24-2-22-20-24 18-3 20-25Z"
+            />
+            <path
+              fill="#ffde71"
+              d="M509 279q1 11 10 13-9 1-10 13-1-12-10-13 9-2 10-13ZM144 301q1 14 12 16-11 2-12 15-2-13-13-15 11-2 13-16Z"
+            />
+          </svg>
+          <img
+            class="entryCourier"
+            src="/static/courier.svg"
+            alt=""
+            width="560"
+            height="414"
+          />
+        </div>
+        <div class="wordmark" aria-hidden="true">
+          <div class="wordLetters">
+            <span>T</span><span>w</span><span>i</span><span>g</span
+            ><span>g</span><span>y</span>
+          </div>
+          <svg class="logoAccent" viewBox="0 0 76 70" fill="#ffdd67">
+            <path
+              d="M3 44C5 33 11-1 20 3S12 32 8 45ZM22 48C25 43 54 4 61 14S35 44 26 52ZM35 61C46 57 74 49 74 59S46 65 35 66Z"
+            />
+          </svg>
+          <svg class="swipe" viewBox="0 0 270 36" fill="#ffdf70">
+            <path
+              d="M3 26C35 6 176-10 266 15c5 2 4 6-1 6C190 9 76 17 14 34Q0 38 3 26Z"
+            />
+          </svg>
+        </div>
+        <button type="button" id="skipIntro" hidden>
+          Skip intro <i data-icon="arrow-right"></i>
+        </button>
+        <div id="entryFallback" role="status">
+          Opening Twiggy… <a href="">Reload</a>
+          <span
+            >To run the extracted project, start python launch.py as described
+            in README.md.</span
+          >
+        </div>
+      </div>
+      <div class="entryContent" inert>
+        <div class="entryInner">
+          <div class="entryHeading">
+            <h1 id="entryTitle" tabindex="-1">Welcome back!</h1>
+            <p id="entryHint">Log in to your Twiggy account.</p>
+          </div>
+          <form id="authForm" method="post" aria-labelledby="entryTitle">
+            <div>
+              <label for="entryEmail">Email address</label>
+              <div class="entryInput">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="2.5" y="4.5" width="19" height="15" rx="3" />
+                  <path d="M3 7l8 5.5q1 .7 2 0L21 7" />
+                </svg>
+                <input
+                  id="entryEmail"
+                  type="email"
+                  name="email"
+                  required
+                  autocomplete="email"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  maxlength="180"
+                  placeholder="you@example.com"
+                />
+              </div>
+            </div>
+            <div>
+              <label for="password">Password</label>
+              <div class="entryInput">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="4" y="10" width="16" height="11" rx="2.5" />
+                  <path d="M7 10V7a5 5 0 0 1 10 0v3M12 14.5v2" />
+                </svg>
+                <input
+                  id="password"
+                  name="password"
+                  required
+                  type="password"
+                  maxlength="200"
+                  minlength="10"
+                  autocomplete="current-password"
+                  placeholder="Enter your password"
+                />
+                <button
+                  type="button"
+                  id="revealPassword"
+                  aria-label="Show password"
+                  aria-controls="password"
+                >
+                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M2 12Q5.6 5 12 5t10 7q-3.6 7-10 7T2 12Z" />
+                    <circle cx="12" cy="12" r="3" />
+                    <path class="eyeSlash" d="M3 3l18 18" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <div id="authError" role="alert" hidden></div>
+            <button class="primary" type="submit">
+              <span id="entrySubmit">Log in</span
+              ><i data-icon="arrow-right"></i>
+            </button>
+          </form>
+          <p class="entrySwitch">
+            <span id="switchHint">New to Twiggy?</span>
+            <button type="button" id="switchAuth" data-act="signup">
+              Sign up
+            </button>
+          </p>
+          <div class="entryOr">or</div>
+          <button type="button" class="guestContinue" data-act="continueGuest">
+            <i data-icon="user-round"></i
+            ><span id="guestLabel">Continue as guest</span>
+          </button>
+        </div>
+      </div>
+    </section>
     <header>
       <nav class="wrap">
         <a href="/" class="brand" aria-label="Twiggy home"
@@ -39,16 +177,26 @@
           <i data-icon="map-pin"></i><span id="city">Bengaluru</span
           ><i data-icon="chevron-down"></i>
         </button>
-        <label class="search"
-          ><i data-icon="search"></i
+        <div class="search" role="search">
+          <i data-icon="search"></i
           ><input
             type="search"
             id="query"
-            placeholder="Search for dishes or restaurants"
+            placeholder="Search dishes or places"
             aria-label="Search for dishes or restaurants"
             autocomplete="off"
-          /><kbd>/</kbd></label
-        >
+          />
+          <kbd>/</kbd>
+          <button
+            type="button"
+            class="voice"
+            data-act="mic"
+            data-id="query"
+            aria-label="Search by voice"
+          >
+            <i data-icon="mic"></i>
+          </button>
+        </div>
         <button
           class="navlink"
           id="group"
@@ -70,11 +218,18 @@
           ><b id="amount" hidden>0</b>
         </button>
         <button id="member" data-act="member">
-          <i data-icon="user-round"></i><span>Sign in</span>
+          <i data-icon="user-round"></i><span>Log in</span>
         </button>
       </nav>
     </header>
     <main class="wrap">
+      <div id="boot" role="status">
+        Opening menus… <a href="">Reload</a>
+        <span
+          >If you opened this file directly, follow README.md and run python
+          launch.py from the project folder.</span
+        >
+      </div>
       <button id="tracking" hidden data-act="orders"></button>
       <div id="discover">
         <section class="hero" aria-labelledby="mainTitle">
@@ -152,6 +307,18 @@
           </div>
         </div>
         <div id="applied"></div>
+        <div class="browsebar">
+          <div>
+            <button id="places" data-act="places" aria-pressed="true">
+              Restaurants</button
+            ><button id="meals" data-act="meals" aria-pressed="false">
+              Dishes
+            </button>
+          </div>
+          <button id="compare" data-act="compare" hidden>
+            <i data-icon="sparkles"></i> Compare picks
+          </button>
+        </div>
         <div id="grid" aria-live="polite">
           <div class="skeleton"></div>
           <div class="skeleton"></div>

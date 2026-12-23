@@ -38,7 +38,15 @@ async def verify(session):
     assert dish["id"] in {d["id"] for d in menu["dishes"]}
     await call("add_to_cart", dish_id=dish["id"])
     assert (await call("view_cart"))["total"] == dish["price"]
+    assert (await session.call_tool("place_order", {})).isError
+    assert (
+        await session.call_tool("place_order", {"confirmation_id": "not-a-preview"})
+    ).isError
+    previous = (await call("preview_order"))["confirmation_id"]
     token = (await call("preview_order"))["confirmation_id"]
+    assert (
+        await session.call_tool("place_order", {"confirmation_id": previous})
+    ).isError
     submit = dict(confirmation_id=token, extra_confirmed=True)
     challenge = await call("place_order", **submit)
     assert challenge["requires_extra_confirmation"] and not challenge["order_id"]

@@ -28,7 +28,34 @@ function esc(v) {
     .replaceAll("'", "&#39;");
 }
 const money = (n) => "₹" + n.toLocaleString("en-IN");
-const cities = ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"];
+let cityCenters;
+// Private browsing or a blocked storage policy should never blank the page.
+const transient = new Map();
+const store = {
+  getItem(k) {
+    try {
+      return sessionStorage.getItem(k) ?? transient.get(k);
+    } catch {
+      return transient.get(k);
+    }
+  },
+  setItem(k, v) {
+    transient.set(k, v);
+    try {
+      sessionStorage.setItem(k, v);
+    } catch {
+      /* valid in this tab until reload */
+    }
+  },
+  removeItem(k) {
+    transient.delete(k);
+    try {
+      sessionStorage.removeItem(k);
+    } catch {
+      /* storage disabled */
+    }
+  },
+};
 const diets = {
   nonveg: "All dishes",
   veg: "Vegetarian",
@@ -76,7 +103,7 @@ const blank = () => ({
   cart: { items: [], total: 0 },
 });
 let me = blank(),
-  token = sessionStorage.getItem("twiggy-session"),
+  token = store.getItem("twiggy-session"),
   catalog = [],
   matches = [],
   filters = initialFilters(),
@@ -94,7 +121,7 @@ let me = blank(),
   loading = true;
 let recognition, events, timer, initializing;
 const Voice = window.SpeechRecognition || window.webkitSpeechRecognition;
-if (!Voice) one(".voice").hidden = true;
+
 function notify(msg) {
   clearTimeout(timer);
   const to = $("panel").open ? $("panel") : document.body;
@@ -105,13 +132,18 @@ function notify(msg) {
 }
 function session(t) {
   token = t;
-  if (t) sessionStorage.setItem("twiggy-session", t);
-  else sessionStorage.removeItem("twiggy-session");
+  if (t) store.setItem("twiggy-session", t);
+  else store.removeItem("twiggy-session");
 }
 async function api(path, body, method) {
   const headers = { "Content-Type": "application/json" };
   if (token) headers.Authorization = "Bearer " + token;
+  if (path === "guest/resume") headers["X-Twiggy-Resume"] = "1";
   const r = await fetch("/api/" + path, {
+    signal:
+      path !== "chat" && AbortSignal.timeout
+        ? AbortSignal.timeout(path === "guest/resume" ? 5000 : 22000)
+        : undefined,
     headers,
     body: JSON.stringify(body),
     method: method || (body === undefined ? "GET" : "POST"),
@@ -120,7 +152,13 @@ async function api(path, body, method) {
     let msg = (await r.json().catch(() => ({}))).detail;
     if (r.status === 401 && path !== "login" && token) {
       session(null);
-      location.reload();
+      store.removeItem("browse-as-guest");
+      store.removeItem("remember-guest");
+      store.removeItem("checkout-id");
+      me = blank();
+      events?.abort();
+      renderHeader();
+      if ($("boot").hidden) location.reload();
     }
     if (Array.isArray(msg)) msg = msg[0]?.msg;
     throw Object.assign(
@@ -165,11 +203,58 @@ async function sync() {
   renderHeader();
 }
 async function start() {
-  await sync();
-  await loadCatalog();
-  watchOrders();
-  watchGroup();
+  // Keep the active form visible until the home page can accept taps.
+  const fromForm = ["login", "signup"].includes(document.body.dataset.entry);
+  if (!fromForm) showHome();
+  $("boot").hidden = false;
+  try {
+    try {
+      await sync();
+    } catch (err) {
+      if (err.status !== 401) throw err;
+      if (!hasDestination()) {
+        showAuth();
+        showAuthError(
+          "Your session expired. Please log in or continue as guest.",
+        );
+        return;
+      }
+    }
+    await loadCatalog();
+    watchOrders();
+    watchGroup();
+    if (fromForm) showHome();
+  } catch (err) {
+    if (fromForm) showHome();
+    $("grid").innerHTML = empty(
+      "refresh-cw",
+      "Menus couldn’t load",
+      "The server may still be waking up. Check your connection and retry.",
+      "reload",
+      "Retry",
+    );
+    throw err;
+  } finally {
+    $("boot").hidden = true;
+  }
   if (sharedCode) await joinOrder();
+  else if (
+    location.hash === "#checkout-return" ||
+    location.hash === "#checkout-cancel"
+  ) {
+    const cancelled = location.hash === "#checkout-cancel";
+    history.replaceState(null, "", location.pathname + location.search);
+    if (cancelled) {
+      store.removeItem("checkout-id");
+      showCart();
+      notify("Checkout cancelled. You haven’t placed an order.");
+    } else if (token && store.getItem("checkout-id")) {
+      await verifyCheckout();
+    } else {
+      showOrders();
+      notify("Checkout session unavailable. Check your order history.");
+    }
+  }
 }
 function mealTime() {
   const hour = Math.floor((Date.now() / 3600000 + 5.5) % 24);
@@ -183,13 +268,26 @@ function renderHeader() {
   $("group").classList.toggle("active", !!me.group || !!sharedCode);
   $("city").textContent = me.profile.city;
   $("helloCity").textContent = me.profile.city + "?";
+  $("mainTitle").classList.toggle("longCity", me.profile.city.length > 10);
+  $("location").title = [
+    me.profile.address,
+    me.profile.locality,
+    me.profile.city,
+    me.profile.pin,
+  ]
+    .filter(Boolean)
+    .join(", ");
   const slot = mealTime();
   $("mealPick").innerHTML =
     icon(slot.icon) + "<span>" + slot.title + " picks</span>";
+  $("member").setAttribute(
+    "aria-label",
+    me.guest ? "Log in or manage guest account" : "Account",
+  );
   $("member").innerHTML =
     icon("user-round") +
     "<span>" +
-    (me.guest ? "Sign in" : "Account") +
+    (me.guest ? "Log in" : "Account") +
     "</span>";
   const amount = me.cart.items.reduce((n, d) => n + d.quantity, 0);
   $("amount").hidden = !amount;
@@ -230,7 +328,83 @@ function arrowState() {
     rail.scrollLeft >= rail.scrollWidth - rail.clientWidth - 2;
   one(".arrows").hidden = rail.scrollWidth <= rail.clientWidth + 1;
 }
+let dishView = false,
+  limit = 12,
+  people = 2;
+function rankedMeals() {
+  const list = matches.flatMap((r) => r.matches.map((d) => ({ r, d })));
+  const sort = {
+    "Lowest price": (a, b) => a.price - b.price,
+    "Fastest delivery": (a, b) => a.eta_minutes - b.eta_minutes,
+    "Top rated": (a, b) => b.rating - a.rating,
+  }[filters.sort];
+  if (sort) return list.sort((a, b) => sort(a.d, b.d));
+  // Rotate through restaurants so one long menu doesn't fill the first page.
+  return matches
+    .map((r) =>
+      [...r.matches]
+        .sort((a, b) => b.rating - a.rating)
+        .map((d, index) => ({ r, d, index })),
+    )
+    .flat()
+    .sort((a, b) => a.index - b.index);
+}
+function mealCard({ r, d }, label = "") {
+  const diet = { veg: "Veg", egg: "Egg", nonveg: "Non-veg" }[d.veg_type];
+  return `<button class="mealTile" data-act="focusMeal" data-id="${esc(d.id)}">
+    <span class="mealPic">${shot(d.name)}<b>${label || diet}</b></span>
+    <span class="mealText"><small>${esc(displayName(r.name))} · ${d.eta_minutes} min</small>
+    <strong>${esc(d.name)}</strong>
+    <small>${diet} · ${d.spice_level > 3 ? "Spicy" : d.spice_level < 3 ? "Mild" : "Medium spice"}</small>
+    <span class="between"><b>${money(d.price)}</b> ${rating(d.rating)}</span></span></button>`;
+}
+function showMeals() {
+  const list = rankedMeals();
+  $("grid").innerHTML =
+    list
+      .slice(0, limit)
+      .map((item) => mealCard(item))
+      .join("") +
+    (limit < list.length
+      ? `<button class="moreMeals" data-act="moreMeals">Show more dishes · ${limit} of ${list.length}</button>`
+      : "");
+}
+function compareMeals() {
+  const list = rankedMeals();
+  const picks = new Map();
+  for (const [key, label, sign] of [
+    ["price", "Lowest price", 1],
+    ["eta_minutes", "Fastest", 1],
+    ["rating", "Top rated", -1],
+  ]) {
+    const best = list.reduce((a, b) =>
+      sign * (a.d[key] - b.d[key]) <= 0 ? a : b,
+    );
+    if (!picks.has(best)) picks.set(best, []);
+    picks.get(best).push(label);
+  }
+  panel(
+    "compareMeals",
+    "Compare picks",
+    `<p class="muted">Best across ${list.length} matching dishes. Ties follow your current sort. Tap a dish for allergens and ordering.</p>` +
+      Array.from(picks, ([item, labels]) =>
+        mealCard(item, labels.join(" · ")),
+      ).join(""),
+  );
+}
+function splitBill(total) {
+  const share = Math.floor(total / people),
+    extra = total % people;
+  return `<div class="split"><div class="between"><b>Split estimate</b>
+    <div><button data-act="fewer" aria-label="One fewer person" ${people <= 2 ? "disabled" : ""}>−</button>
+    ${people} people <button data-act="another" aria-label="One more person" ${people >= 20 ? "disabled" : ""}>+</button></div></div>
+    <span aria-live="polite">${extra ? extra + " × " + money(share + 1) + " + " + (people - extra) + " × " + money(share) : money(share) + " each"}</span></div>`;
+}
+
 function render() {
+  limit = 12;
+  $("places").setAttribute("aria-pressed", !dishView);
+  $("meals").setAttribute("aria-pressed", dishView);
   renderHeader();
   const query = $("query").value.trim();
   $("discover").hidden = !!query || filters.saved;
@@ -298,6 +472,17 @@ function render() {
       : "");
   if (loading) return;
   matches = results(catalog, filters, query, me.saved);
+  $("compare").hidden = !matches.length;
+  if (dishView) {
+    if (!query && !f.dish)
+      $("title").textContent = f.saved
+        ? "Dishes from saved restaurants"
+        : "Dishes near you";
+    if (matches.length) {
+      showMeals();
+      return renderDock();
+    }
+  }
   const used = new Set();
   $("grid").innerHTML =
     matches
@@ -397,6 +582,7 @@ function panel(key, title, body, foot = "", id = "", back = "") {
   current = key;
   currentId = id;
   $("notice").hidden = true;
+  if (recognition) recognition.abort();
   $("panel").className = key;
   $("panelBody").innerHTML =
     '<div class="panelhead">' +
@@ -640,11 +826,22 @@ function showCart() {
       id +
       '">Add more</button></div>' +
       lines(c.items, true) +
+      splitBill(c.total) +
+      (me.guest
+        ? `<div class="guestInfo"><b>Guest checkout</b>
+        <p>No account needed. By default, guest orders stay in this tab.</p>
+        <label><input id="rememberGuest" type="checkbox" ${store.getItem("remember-guest") ? "checked" : ""}>Remember this guest on this device for 24 hours</label>
+        </div>`
+        : "") +
       groupButton(id) +
       '<button class="setting" data-act="address">' +
       icon("map-pin") +
       "<span>" +
-      (esc(me.profile.address) || "Add delivery area") +
+      (esc(
+        [me.profile.address, me.profile.locality, me.profile.pin]
+          .filter(Boolean)
+          .join(", "),
+      ) || "Add delivery address") +
       "<small>" +
       esc(me.profile.city) +
       "</small></span>" +
@@ -652,8 +849,26 @@ function showCart() {
       "</button>" +
       summary(c) +
       disclaimer,
-    primary("preview", "Review order " + icon("arrow-right")),
+    primary(
+      "preview",
+      (me.guest ? "Review as guest " : "Review order ") + icon("arrow-right"),
+    ),
   );
+  if (me.guest)
+    $("rememberGuest").onchange = async (event) => {
+      const box = event.target;
+      box.disabled = true;
+      try {
+        await api("guest/remember?enabled=" + box.checked, undefined, "PUT");
+        if (box.checked) store.setItem("remember-guest", "yes");
+        else store.removeItem("remember-guest");
+      } catch (error) {
+        box.checked = !box.checked;
+        fail(error);
+      } finally {
+        box.disabled = false;
+      }
+    };
 }
 async function review() {
   if (!me.profile.address.trim()) return editProfile("cart", true);
@@ -663,6 +878,15 @@ async function review() {
 }
 function showReview(second) {
   const c = cartPreview;
+  const test = c.checkout === "stripe_test";
+  const label =
+    c.requires_extra_confirmation && !second
+      ? "Approve total"
+      : test
+        ? "Continue to Stripe test"
+        : second
+          ? "Confirm again"
+          : "Place demo order";
   panel(
     "review",
     second ? "Confirm the total" : "Review order",
@@ -670,13 +894,14 @@ function showReview(second) {
       esc(findRestaurant(c.items[0].restaurant_id).name) +
       "</h3>" +
       lines(c.items) +
-      '<p class="address">' +
+      '<button class="setting address" data-act="address">' +
       icon("map-pin") +
       " " +
       esc(c.address) +
       ", " +
       esc(me.profile.city) +
-      "</p>" +
+      icon("pencil") +
+      "</button>" +
       summary(c) +
       (c.requires_extra_confirmation
         ? '<p class="warning">This total exceeds ' +
@@ -687,11 +912,10 @@ function showReview(second) {
             : "A second confirmation is required.") +
           "</p>"
         : "") +
-      disclaimer,
-    primary(
-      second ? "approve" : "place",
-      (second ? "Confirm again" : "Yes, place order") + " · " + money(c.total),
-    ),
+      (test
+        ? '<p class="note">Stripe test mode · Use test details only. No real charge or delivery. Complete within five minutes.</p>'
+        : disclaimer),
+    primary(second ? "approve" : "place", label + " · " + money(c.total)),
     "",
     "cart",
   );
@@ -703,6 +927,8 @@ async function place(second) {
       confirmation_id: cartPreview.confirmation_id,
       extra_confirmed: second,
     });
+    if (o.approved && o.checkout === "stripe_test")
+      return openCheckout(o.confirmation_id);
     if (!o.order_id) return showReview(true);
     cartPreview = null;
     chatConfirm = false;
@@ -716,6 +942,45 @@ async function place(second) {
       showCart();
     }
     throw err;
+  }
+}
+async function openCheckout(id) {
+  // A cross-origin checkout comes back to this tab. Require sessionStorage
+  // rather than sending bearer credentials or confirmation IDs in URLs.
+  try {
+    if (sessionStorage.getItem("twiggy-session") !== token) throw Error();
+    sessionStorage.setItem("checkout-id", id);
+  } catch {
+    throw Error("Allow tab storage before starting test checkout.");
+  }
+  const { url } = await api("checkout/start", { confirmation_id: id });
+  if (new URL(url).origin !== "https://checkout.stripe.com")
+    throw Error("Invalid checkout destination.");
+  location.assign(url);
+}
+async function verifyCheckout() {
+  const id = store.getItem("checkout-id");
+  if (!id) return showCart();
+  panel(
+    "verification",
+    "Checking test payment",
+    '<p role="status">Checking your approved total with Stripe…</p>',
+  );
+  try {
+    await api("checkout/verify", { confirmation_id: id });
+    await sync();
+    store.removeItem("checkout-id");
+    showOrders();
+    watchOrders();
+  } catch (err) {
+    panel(
+      "verification",
+      "Check your order",
+      `<p>${esc(err.message)}</p><p class="tiny">Check guest or account orders before trying checkout again.</p>
+      <button class="setting" data-act="orders">My orders</button>
+      <button class="setting" data-act="cart">Back to cart</button>`,
+      primary("verifyCheckout", "Check again"),
+    );
   }
 }
 function showOrders() {
@@ -754,6 +1019,9 @@ function showOrders() {
         " · #" +
         o.order_id.slice(-8) +
         "</small>" +
+        (o.payment_status === "test_verified"
+          ? '<p class="verified">Stripe test payment verified</p>'
+          : '<p class="tiny">Demo order · No charge</p>') +
         timeline +
         '<div class="cartline">' +
         photo(o.items[0]) +
@@ -802,36 +1070,42 @@ function watchOrders() {
     return;
   const controller = new AbortController();
   events = controller;
-  // Use the stream for immediate status changes and refresh older ongoing orders too.
+  // The server pushes changes for all orders owned by the current session.
   async function listen() {
     const res = await fetch("/api/events", {
       headers: { Authorization: "Bearer " + token },
       signal: controller.signal,
     });
     if (!res.ok) throw Error("Tracking unavailable");
-    let data = "",
-      last = Date.now();
+    let data = "";
     for await (const chunk of res.body.pipeThrough(new TextDecoderStream())) {
       const parts = (data + chunk).split("\n\n");
       data = parts.pop();
-      if (
-        parts.some((l) => l.startsWith("data:")) ||
-        Date.now() - last > 20000
-      ) {
-        last = Date.now();
-        const previous = me.orders;
-        await sync();
+      for (const event of parts) {
+        if (!event.startsWith("data:")) continue;
         if (controller.signal.aborted) return;
-        for (const o of me.orders) {
-          const prior = previous.find((p) => p.order_id === o.order_id);
-          if (prior && prior.status !== o.status) {
-            chat.push({
-              text: stages[o.status] + " · #" + o.order_id.slice(-8),
-            });
-            if (current === "chat") drawChat();
-            if (current === "orders") showOrders();
-          }
+        const updates = JSON.parse(event.slice(5)).orders;
+        const changes = updates.filter((o) => {
+          const prior = me.orders.find((p) => p.order_id === o.order_id);
+          return prior && prior.status !== o.status;
+        });
+        if (
+          !changes.length &&
+          updates.every((o) => me.orders.some((p) => p.order_id === o.order_id))
+        )
+          continue;
+        const next = await api("me");
+        if (controller.signal.aborted) return;
+        me = next;
+        renderHeader();
+        for (const o of changes) {
+          chat.push({
+            text: stages[o.status] + " · #" + o.order_id.slice(-8),
+            tracking: true,
+          });
         }
+        if (current === "chat") drawChat();
+        if (current === "orders") showOrders();
         if (
           !me.orders.some((o) => !["CANCELLED", "DELIVERED"].includes(o.status))
         )
@@ -848,66 +1122,229 @@ function watchOrders() {
         }, 8000);
     });
 }
-function showAuth(register = false) {
-  const title = register ? "Create account" : "Sign in";
-  const notice = register
-    ? "Keep your current cart, preferences and saved restaurants."
-    : "Access your account, saved dishes and order history.";
-  panel(
-    "auth",
-    title,
-    '<p class="muted">' +
-      notice +
-      '</p><form class="form" id="authForm"><label>Email address<input type="email" autocomplete="email" required maxlength="180" name="email" placeholder="you@example.com"></label><label>Password<input required minlength="10" maxlength="200" type="password" name="password" placeholder="At least 10 characters" autocomplete="' +
-      (register ? "new-password" : "current-password") +
-      '"></label><button class="primary">' +
-      title +
-      '</button></form><button class="alt" data-act="' +
-      (register ? "login" : "signup") +
-      '">' +
-      (register
-        ? "Already registered? Sign in"
-        : "New here? Create an account") +
-      "</button>" +
-      '<button class="setting" data-act="profile">' +
-      icon("sliders-horizontal") +
-      "Food preferences" +
-      icon("chevron-right") +
-      '</button><button class="setting" data-act="orders">' +
-      icon("receipt-text") +
-      "Guest orders" +
-      icon("chevron-right") +
-      "</button>",
-  );
-  $("authForm").onsubmit = (e) => {
-    e.preventDefault();
-    const body = Object.fromEntries(new FormData(e.target));
-    exclusive(async () => {
-      if (register) await ensureSession();
-      else if (
-        token &&
-        (me.cart.items.length || me.orders.length || me.saved.length) &&
-        !confirm(
-          "Switch to the saved account? Your guest session will be left behind. Create an account instead to keep it.",
-        )
-      )
+// The entrance only chooses a view. Account and cart access still use the API session.
+const entry = $("entry");
+const authForm = $("authForm");
+const switchAuth = $("switchAuth");
+const guestContinue = one(".guestContinue");
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const hasDestination = () =>
+  !!sharedCode ||
+  ["#checkout-return", "#checkout-cancel"].includes(location.hash);
+
+async function launch() {
+  const firstVisit =
+    !token && !hasDestination() && !store.getItem("browse-as-guest");
+  // Start session recovery during the staggered letter animation.
+  const intro = new Promise((resolve) => {
+    if (!firstVisit || reducedMotion.matches) return resolve();
+    const skip = $("skipIntro");
+    const finish = () => {
+      skip.hidden = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(finish, 1620);
+    skip.hidden = false;
+    skip.onclick = finish;
+  });
+
+  if (!token) {
+    try {
+      const guest = await api("guest/resume", {});
+      if (guest.token) {
+        session(guest.token);
+        store.setItem("remember-guest", "yes");
+      }
+    } catch (err) {
+      // The login screen must remain usable if guest recovery is offline.
+      if (!hasDestination()) {
+        showAuth();
+        showAuthError(
+          "Couldn’t restore your guest session. Reload to retry, or log in.",
+        );
         return;
-      const result = await api(register ? "register" : "login", body);
-      events?.abort();
-      session(result.token);
-      chat = [];
-      chatConfirm = false;
-      cartPreview = null;
-      $("panel").close();
-      filters = initialFilters();
-      $("query").value = "";
-      await start();
-      notify("Signed in");
-    });
-  };
+      }
+    }
+  }
+  if (firstVisit && !token) {
+    await intro;
+    showAuth();
+  } else {
+    await start();
+  }
+}
+
+function showHome() {
+  authForm.reset();
+  $("password").type = "password";
+  entry.hidden = true;
+  delete document.body.dataset.entry;
+  document.title = "Twiggy • Food delivery with Genie";
+  one('meta[name="theme-color"]').content = "#fffbf2";
+  window.scrollTo(0, 0);
+  arrowState();
+}
+
+function showAuthError(message) {
+  $("authError").textContent = message;
+  $("authError").hidden = false;
+}
+
+function showAuth(register = false) {
+  const fromHome = entry.hidden;
+  const switching = !fromHome && document.body.dataset.entry !== "splash";
+  if ($("panel").open) $("panel").close();
+  if (fromHome) {
+    authForm.reset();
+    $("notice").hidden = true;
+  }
+  entry.hidden = false;
+  document.body.dataset.entry = register ? "signup" : "login";
+  one('meta[name="theme-color"]').content = "#ef402e";
+  $("skipIntro").hidden = true;
+  $("entryFallback").hidden = true;
+  one(".entryContent").inert = false;
+  $("entryTitle").textContent = register ? "Join Twiggy!" : "Welcome back!";
+  $("entryHint").textContent = register
+    ? token
+      ? "Keep your guest orders, favourites and cart."
+      : "Create an account to save your favourites."
+    : "Log in to your Twiggy account.";
+  $("switchHint").textContent = register
+    ? "Already have an account?"
+    : "New to Twiggy?";
+  switchAuth.dataset.act = register ? "login" : "signup";
+  switchAuth.textContent = register ? "Log in" : "Sign up";
+  $("entrySubmit").textContent = register ? "Sign up" : "Log in";
+  document.title = $("entrySubmit").textContent + " • Twiggy";
+  $("authError").hidden = true;
+  const password = $("password");
+  password.value = "";
+  password.type = "password";
+  password.autocomplete = register ? "new-password" : "current-password";
+  password.placeholder = register
+    ? "At least 10 characters"
+    : "Enter your password";
+  $("revealPassword").setAttribute("aria-label", "Show password");
+  if (switching && !reducedMotion.matches) {
+    one(".entryInner").animate(
+      [
+        { opacity: 0.4, transform: "translateY(10px)" },
+        { opacity: 1, transform: "none" },
+      ],
+      { duration: 230, easing: "ease-out" },
+    );
+  }
+  window.scrollTo(0, 0);
+  if (switching || fromHome) $("entryTitle").focus({ preventScroll: true });
+}
+
+$("revealPassword").onclick = (event) => {
+  const reveal = $("password").type === "password";
+  $("password").type = reveal ? "text" : "password";
+  event.currentTarget.setAttribute(
+    "aria-label",
+    reveal ? "Hide password" : "Show password",
+  );
+};
+
+async function enterStore(asGuest) {
+  const label = asGuest ? $("guestLabel") : $("entrySubmit");
+  const previous = label.textContent;
+  label.textContent = "Opening menus…";
+  entry.inert = true;
+  try {
+    await start();
+  } finally {
+    entry.inert = false;
+    if (asGuest || entry.hidden) label.textContent = previous;
+  }
+}
+
+authForm.onsubmit = (event) => {
+  event.preventDefault();
+  const register = document.body.dataset.entry === "signup";
+  const body = Object.fromEntries(new FormData(authForm));
+  const submit = authForm.querySelector(".primary");
+  exclusive(async () => {
+    if (
+      !register &&
+      token &&
+      (me.cart.items.length || me.orders.length || me.saved.length) &&
+      !confirm(
+        "Switch accounts? Create an account instead to keep your guest history and cart.",
+      )
+    )
+      return;
+    $("authError").hidden = true;
+    submit.disabled = switchAuth.disabled = guestContinue.disabled = true;
+    $("entrySubmit").textContent = register
+      ? "Creating account…"
+      : "Logging in…";
+    authForm.setAttribute("aria-busy", "true");
+    let result;
+    try {
+      // A guest upgrades in place. New visitors don't need a temporary account.
+      if (!register) result = await api("login", body);
+      else if (token) result = await api("register", body);
+      else result = await api("signup", { ...body, profile: me.profile });
+    } catch (err) {
+      showAuthError(
+        err.status === 401
+          ? "Email or password didn’t match. Try again."
+          : err.status === 409
+            ? "This email is already registered. Log in instead."
+            : err.status === 422
+              ? "Enter a complete email address and a password of at least 10 characters."
+              : err.status
+                ? err.message
+                : "Couldn’t connect. Check your connection and try again.",
+      );
+      return;
+    } finally {
+      authForm.removeAttribute("aria-busy");
+      submit.disabled = switchAuth.disabled = guestContinue.disabled = false;
+      $("entrySubmit").textContent = register ? "Sign up" : "Log in";
+    }
+    events?.abort();
+    session(result.token);
+    store.removeItem("remember-guest");
+    store.removeItem("browse-as-guest");
+    store.removeItem("checkout-id");
+    chat = [];
+    chatConfirm = false;
+    cartPreview = null;
+    filters = initialFilters();
+    dishView = false;
+    $("query").value = "";
+    $("password").value = "";
+    await enterStore(false);
+    if (!me.guest) notify(register ? "Account created" : "Logged in");
+  });
+};
+
+function guestAccount() {
+  panel(
+    "guestAccount",
+    "Guest account",
+    primary("login", "Log in") +
+      '<button class="alt" data-act="signup">Create account</button>' +
+      [
+        ["address", "map-pin", "Delivery address"],
+        ["profile", "sliders-horizontal", "Food preferences"],
+        ["orders", "receipt-text", "Guest orders"],
+        ...(token ? [["logout", "log-out", "End guest session"]] : []),
+      ]
+        .map(
+          ([act, symbol, label]) =>
+            `<button class="setting" data-act="${act}">${icon(symbol)}${label}${icon("chevron-right")}</button>`,
+        )
+        .join(""),
+  );
 }
 function account() {
-  if (me.guest) return showAuth();
+  if (me.guest) return guestAccount();
   panel(
     "account",
     "My account",
@@ -922,7 +1359,7 @@ function account() {
         ["orders", "receipt-text", "My orders"],
         ["saved", "heart", "Saved restaurants"],
         ["profile", "sliders-horizontal", "Food preferences"],
-        ["address", "map-pin", "Delivery area"],
+        ["address", "map-pin", "Delivery address"],
         ["logout", "log-out", "Sign out"],
       ]
         .map(
@@ -952,26 +1389,28 @@ function options(dict, current) {
     )
     .join("");
 }
-function editProfile(back = "", locationOnly = false) {
+async function editProfile(back = "", locationOnly = false) {
+  cityCenters ??= await api("cities");
+  const cities = Object.keys(cityCenters);
   returnTo = back;
   const p = me.profile;
   let coords = { lat: p.lat, lng: p.lng };
   panel(
     "profile",
     locationOnly ? "Delivery location" : "Food preferences",
-    '<form class="form" id="prefForm"><label>City<select name="city">' +
-      options(Object.fromEntries(cities.map((v) => [v, v])), p.city) +
-      '</select></label><label>Delivery area<input name="address" placeholder="Neighbourhood or landmark" maxlength="300" value="' +
-      esc(p.address) +
-      '" ' +
-      (back ? "required" : "") +
-      "></label><small>Simulated delivery. A sample landmark is enough.</small>" +
-      '<button type="button" id="locate" class="link">' +
-      icon("locate-fixed") +
-      (coords.lat != null
-        ? "Update GPS location"
-        : "Use my location for delivery estimates") +
-      "</button>" +
+    `<form class="form" id="prefForm">
+       <label>Find your city<input type="search" id="cityFilter" placeholder="Search ${cities.length} cities, e.g. Vizag" autocomplete="off"></label>
+       <label>City<select required name="city">${options(Object.fromEntries(cities.map((v) => [v, v])), p.city)}</select></label>
+       <label>House, street or landmark<input name="address" autocomplete="address-line1" placeholder="12, Lake Road" maxlength="300" value="${esc(p.address)}" ${back ? "required" : ""}></label>
+       <div class="addressParts">
+         <label>Locality<input name="locality" autocomplete="address-line2" maxlength="100" placeholder="Area" value="${esc(p.locality)}"></label>
+         <label>PIN code<input name="pin" autocomplete="postal-code" inputmode="numeric" pattern="[1-9][0-9]{5}" title="Enter a six-digit Indian PIN code" maxlength="6" placeholder="6 digits" value="${esc(p.pin)}"></label>
+       </div>
+       <small>Use a sample address. Locality and PIN are optional.</small>
+       <button type="button" id="locate" class="link">${icon("locate-fixed")}
+         ${coords.lat != null ? "Update GPS location" : "Use GPS for delivery estimates"}
+       </button>
+       <small id="gpsStatus" role="status">${coords.lat != null ? "Using GPS for estimates. Editing the address resets GPS." : "Estimates use the city centre. You can enter an address without GPS."}</small>` +
       '<div class="form" ' +
       (locationOnly ? "hidden" : "") +
       '><label>Diet<select name="diet">' +
@@ -997,22 +1436,101 @@ function editProfile(back = "", locationOnly = false) {
       "</button>",
   );
   const form = $("prefForm");
-  form.elements.city.onchange = () => {
-    form.elements.address.value = "";
+  const fields = form.elements;
+  const drafts = new Map();
+  let selectedCity = p.city;
+  const list = Object.keys(cityCenters);
+  const aliases = {
+    Bengaluru: "bangalore",
+    Visakhapatnam: "vizag",
+    Gurugram: "gurgaon",
+    Mysuru: "mysore",
+    Mumbai: "bombay",
+    Delhi: "new delhi",
+    Rajahmundry: "rajamahendravaram",
+  };
+  let locationVersion = 0;
+  const resetGPS = () => {
+    locationVersion++;
     coords = { lat: null, lng: null };
-    $("locate").textContent = "Use my location for delivery estimates";
+    $("locate").textContent = "Use GPS for delivery estimates";
+    $("gpsStatus").textContent =
+      "Estimates use the city centre. You can enter an address without GPS.";
+  };
+  for (const field of ["address", "locality", "pin"])
+    fields[field].oninput = resetGPS;
+  function changeCity() {
+    if (selectedCity)
+      drafts.set(selectedCity, {
+        address: fields.address.value,
+        locality: fields.locality.value,
+        pin: fields.pin.value,
+        coords,
+      });
+    selectedCity = fields.city.value;
+    const saved = drafts.get(selectedCity);
+    fields.address.value = saved?.address || "";
+    fields.locality.value = saved?.locality || "";
+    fields.pin.value = saved?.pin || "";
+    resetGPS();
+    if (saved?.coords.lat != null) {
+      coords = saved.coords;
+      $("locate").textContent = "Update GPS location";
+      $("gpsStatus").textContent =
+        "Using GPS for estimates. Editing the address resets GPS.";
+    }
+  }
+  fields.city.onchange = changeCity;
+  $("cityFilter").oninput = (event) => {
+    const term = event.target.value.trim().toLowerCase();
+    const choices = list.filter(
+      (city) =>
+        city.toLowerCase().includes(term) || aliases[city]?.includes(term),
+    );
+    const selected = fields.city.value || p.city;
+    fields.city.innerHTML = options(
+      Object.fromEntries(choices.map((c) => [c, c])),
+      selected,
+    );
+    if (!choices.length)
+      fields.city.innerHTML = '<option value="">No matching city</option>';
+    if (fields.city.value !== selectedCity) changeCity();
   };
   $("locate").onclick = () => {
-    if (!navigator.geolocation)
-      return notify("Location unavailable. We’ll use the city centre.");
-    const city = form.elements.city.value;
+    if (!navigator.geolocation || !window.isSecureContext)
+      return notify("GPS unavailable. Enter your address manually.");
+    const city = fields.city.value;
+    if (!city) return notify("Choose a city first.");
+    const version = ++locationVersion;
+    $("gpsStatus").textContent = "Checking your location…";
     navigator.geolocation.getCurrentPosition(
       ({ coords: c }) => {
-        if (!form.isConnected || form.elements.city.value !== city) return;
+        if (!form.isConnected || locationVersion !== version) return;
+        const [lat, lng] = cityCenters[city];
+        const distance =
+          111 *
+          Math.hypot(
+            lat - c.latitude,
+            (lng - c.longitude) * Math.cos((lat * Math.PI) / 180),
+          );
+        if (distance > 55) {
+          resetGPS();
+          return notify(
+            "GPS is too far from " +
+              city +
+              ". Check your city or enter an address manually.",
+          );
+        }
         coords = { lat: c.latitude, lng: c.longitude };
-        $("locate").textContent = "Location set for this city";
+        $("locate").textContent = "Update GPS location";
+        $("gpsStatus").textContent =
+          "Using GPS for estimates. Editing the address resets GPS.";
       },
-      () => notify("No location access. The city centre is the default."),
+      () => {
+        if (locationVersion !== version || !form.isConnected) return;
+        resetGPS();
+        notify("No GPS access. Enter your address manually.");
+      },
       { timeout: 8000 },
     );
   };
@@ -1023,11 +1541,14 @@ function editProfile(back = "", locationOnly = false) {
       ...coords,
       city: data.get("city"),
       address: data.get("address").trim(),
+      locality: data.get("locality").trim(),
+      pin: data.get("pin").trim(),
       diet: data.get("diet"),
       budget: +data.get("budget"),
       allergens: data.getAll("allergy"),
     };
-    if (returnTo && !next.address) return notify("Enter a delivery area.");
+    if (!next.address && (returnTo || next.locality || next.pin))
+      return notify("Enter a house, street or landmark.");
     exclusive(async () => {
       if (!token) session((await api("guest", next)).token);
       else
@@ -1041,8 +1562,10 @@ function editProfile(back = "", locationOnly = false) {
       chatConfirm = false;
       cartPreview = null;
       await sync();
-      filters = initialFilters();
-      $("query").value = "";
+      if (p.city !== next.city || !locationOnly) {
+        filters = initialFilters();
+        $("query").value = "";
+      }
       await loadCatalog();
       if (sharedCode) return joinOrder();
       if (returnTo === "cart" && me.cart.items.length) showCart();
@@ -1050,7 +1573,7 @@ function editProfile(back = "", locationOnly = false) {
         await send("preview");
       else {
         $("panel").close();
-        notify("Preferences saved");
+        notify(locationOnly ? "Delivery location saved" : "Preferences saved");
       }
     });
   };
@@ -1220,27 +1743,44 @@ function checkMarkup(m) {
 function drawChat() {
   if (current !== "chat") return;
   const log = $("messages");
+  const opened = new Set(
+    [...log.querySelectorAll("details[open]")].map((d) => d.dataset.step),
+  );
+  const lastReply = chat.findLast((m) => !m.tracking);
   log.innerHTML =
     '<p class="bubble">Tell me a dish, budget or delivery time. I’ll show the cart before you order.</p>' +
     chat
       .map(
-        (m) =>
+        (m, index) =>
           (m.tools?.length
-            ? "<details><summary>" +
+            ? '<details data-step="' +
+              index +
+              '" ' +
+              (opened.has(String(index)) ? "open" : "") +
+              "><summary>" +
               m.tools.length +
               " tool " +
               (m.tools.length === 1 ? "call" : "calls") +
               "</summary>" +
-              m.tools.map((t) => "<code>" + esc(t) + "</code>").join("") +
+              m.tools
+                .map(
+                  (t) =>
+                    "<div><code>" +
+                    esc(t.name) +
+                    "</code>" +
+                    esc(t.summary) +
+                    "</div>",
+                )
+                .join("") +
               "</details>"
             : "") +
           '<p class="bubble ' +
-          (m.user ? "user" : "") +
+          (m.user ? "user" : m.tracking ? "trackingUpdate" : "") +
           '">' +
           esc(m.text || "Finding a match…") +
           "</p>" +
           checkMarkup(m) +
-          picksMarkup(m, m === chat.at(-1) && !busyChat),
+          picksMarkup(m, m === lastReply && !busyChat),
       )
       .join("");
   const action = (label, t) =>
@@ -1255,7 +1795,7 @@ function drawChat() {
       '<div class="chatItems">' + lines(me.cart.items) + "</div>",
     );
   }
-  const picks = chat.at(-1)?.picks;
+  const picks = lastReply?.picks;
   if (!busyChat && picks?.length > 1) {
     const varied = (key) => new Set(picks.map((d) => d[key])).size > 1;
     log.insertAdjacentHTML(
@@ -1279,7 +1819,7 @@ function drawChat() {
           ? action("Yes, confirm", "yes") +
             action("No, pause", "no") +
             (me.cart.items.length === 1 &&
-            !chat.at(-1)?.text.includes("yes again")
+            !lastReply?.text.includes("yes again")
               ? action("Make it two", "make it two") +
                 action("Less spicy", "something less spicy")
               : "")
@@ -1289,7 +1829,12 @@ function drawChat() {
               action("Preview", "preview")
             : action("Spicy under ₹300", "Spicy under ₹300") +
               action("Vegetarian lunch", "Veg lunch") +
-              (me.orders.length ? action("My usual", "My usual") : "")) +
+              (me.usual
+                ? action(
+                    "My usual from " + esc(me.usual.restaurant),
+                    "My usual",
+                  )
+                : "")) +
         "</div>",
     );
   }
@@ -1336,7 +1881,8 @@ async function send(text) {
       buffer = lines.pop();
       for (const line of lines) {
         const msg = JSON.parse(line);
-        if (msg.tool) response.tools.push(msg.tool);
+        if (msg.tool)
+          response.tools.push({ name: msg.tool, summary: msg.summary || "" });
         if (msg.picks)
           Object.assign(response, {
             picks: msg.picks,
@@ -1380,27 +1926,71 @@ async function send(text) {
   }
 }
 function dictate(id) {
-  if (!Voice) return;
+  const input = $(id);
+  if (!Voice || !window.isSecureContext) {
+    input.focus();
+    return notify(
+      "Voice needs a supported browser on HTTPS or localhost. You can type here.",
+    );
+  }
   if (recognition) {
     recognition.stop();
     return;
   }
-  recognition = new Voice();
-  recognition.lang = "en-IN";
-  const input = $(id),
-    button = input.nextElementSibling;
+  const button = one('[data-act="mic"][data-id="' + id + '"]');
+  const label = button.getAttribute("aria-label");
+  const mic = new Voice();
+  recognition = mic;
+  mic.lang = "en-IN";
+  mic.interimResults = false;
   button.classList.add("listening");
-  recognition.onresult = (e) => {
-    input.value = e.results[0][0].transcript;
-    input.focus();
-  };
-  recognition.onerror = () =>
-    notify("Voice input unavailable. Type your request instead.");
-  recognition.onend = () => {
+  button.setAttribute("aria-label", "Stop listening");
+  button.setAttribute("aria-pressed", "true");
+  const finish = () => {
+    if (recognition !== mic) return;
+    clearTimeout(timeout);
     recognition = null;
     button.classList.remove("listening");
+    button.setAttribute("aria-label", label);
+    button.setAttribute("aria-pressed", "false");
   };
-  recognition.start();
+  const timeout = setTimeout(() => {
+    finish();
+    mic.abort();
+    notify("No speech detected. Try again or type your search.");
+  }, 15000);
+  mic.onresult = (e) => {
+    if (recognition !== mic || !input.isConnected) return;
+    const text = e.results[e.resultIndex || 0][0].transcript.trim();
+    input.value = id === "query" ? text.replace(/[.,!?]+$/, "") : text;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    if (id !== "query") input.focus();
+    finish();
+  };
+  mic.onerror = (event) => {
+    if (recognition !== mic) return;
+    finish();
+    if (event.error === "aborted") return;
+    const messages = {
+      "not-allowed":
+        "Microphone blocked. Allow it in site settings or type here.",
+      "no-speech": "No speech detected. Try again.",
+      "audio-capture": "No microphone detected. You can type here.",
+      network: "Voice service unavailable. Check your connection or type here.",
+    };
+    notify(
+      messages[event.error] || "Voice input unavailable. Try typing here.",
+    );
+    input.focus();
+  };
+  mic.onend = finish;
+  try {
+    mic.start();
+  } catch {
+    finish();
+    input.focus();
+    notify("Couldn’t start your microphone. You can type here.");
+  }
 }
 function fail(e) {
   notify(e.message || "Please try again.");
@@ -1439,7 +2029,7 @@ async function groupPanel(rid = "") {
   if (sharedCode && !rid) return joinOrder();
   await sync();
   if (me.group) {
-    const code = sessionStorage.getItem(groupKey());
+    const code = store.getItem(groupKey());
     const r = findRestaurant(me.group.rid);
     const link = location.origin + "/#join=" + code;
     const stamp = new Date(me.group.expires * 1000).toLocaleTimeString(
@@ -1527,7 +2117,7 @@ async function beginGroup(rid) {
   await ensureSession();
   const r = await api("groups/start/" + rid, {});
   me.group = r.group;
-  sessionStorage.setItem(groupKey(), r.code);
+  store.setItem(groupKey(), r.code);
   await groupPanel();
 }
 async function watchGroup() {
@@ -1647,6 +2237,28 @@ function leaveInvite() {
 
 async function handle(act, id, b) {
   switch (act) {
+    case "places":
+    case "meals":
+      dishView = act === "meals";
+      return render();
+    case "moreMeals":
+      limit += 12;
+      showMeals();
+      return $("grid").children[limit - 12].focus({ preventScroll: true });
+    case "compare":
+      return compareMeals();
+    case "focusMeal": {
+      const item = rankedMeals().find(({ d }) => d.id === id);
+      if (!item) return notify("Refresh your picks to see available dishes.");
+      showMenu(item.r.id);
+      $("menuSearch").value = menuQuery = item.d.name;
+      return menuItems();
+    }
+    case "another":
+    case "fewer":
+      people = Math.max(2, Math.min(20, people + (act === "another" ? 1 : -1)));
+      b.closest(".split").outerHTML = splitBill(me.cart.total);
+      return;
     case "pickOption":
       return send("Option " + id);
     case "group":
@@ -1656,7 +2268,7 @@ async function handle(act, id, b) {
       return beginGroup(id);
     case "finish":
       await api("groups/current", undefined, "DELETE");
-      if (me.group) sessionStorage.removeItem(groupKey());
+      if (me.group) store.removeItem(groupKey());
       await sync();
       watchGroup();
       return showCart();
@@ -1715,6 +2327,9 @@ async function handle(act, id, b) {
       break;
     case "applyFilters":
       break;
+    case "continueGuest":
+      store.setItem("browse-as-guest", "yes");
+      return enterStore(true);
     case "member":
       return account();
     case "login":
@@ -1725,13 +2340,19 @@ async function handle(act, id, b) {
       if (me.group) await api("groups/current", undefined, "DELETE");
       await api("logout", {});
       session(null);
+      store.removeItem("browse-as-guest");
+      store.removeItem("remember-guest");
+      store.removeItem("checkout-id");
       return location.reload();
     case "location":
       return editProfile("", true);
     case "profile":
       return editProfile();
     case "address":
-      return editProfile(current === "cart" ? "cart" : "", true);
+      return editProfile(
+        ["cart", "review"].includes(current) ? "cart" : "",
+        true,
+      );
     case "saved":
       $("panel").close();
       filters = { ...initialFilters(), saved: !filters.saved };
@@ -1754,6 +2375,8 @@ async function handle(act, id, b) {
     case "cart":
       await sync();
       return showCart();
+    case "verifyCheckout":
+      return verifyCheckout();
     case "preview":
       return review();
     case "approve":
@@ -1842,6 +2465,7 @@ $("query").onkeydown = (e) => {
 };
 window.addEventListener("keydown", (e) => {
   if (
+    entry.hidden &&
     e.key === "/" &&
     !$("panel").open &&
     document.activeElement.tagName !== "INPUT"
@@ -1863,4 +2487,4 @@ window.addEventListener(
   },
   { passive: true },
 );
-start().catch(fail);
+exclusive(launch);

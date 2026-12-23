@@ -205,6 +205,152 @@ class Guardrails(unittest.TestCase):
         self.assertEqual(new["veg_type"], "veg")
         self.assertNotIn("peanut", new["allergens"])
 
+    def test_combined_filters_eta_and_zero_spice(self):
+        r = restaurants["R001"]
+        user = self.user(diet="Non-veg", lat=r["lat"], lng=r["lng"])
+        result = self.tool(
+            user,
+            "search_restaurants",
+            query="idli",
+            cuisine="South Indian",
+            veg=True,
+            max_price=300,
+            min_rating=4.7,
+            max_eta=12,
+            max_spice=0,
+        )
+        self.assertTrue(result["restaurants"])
+        for row in result["restaurants"]:
+            self.assertEqual(row["cuisine"], "South Indian")
+            self.assertGreaterEqual(row["rating"], 4.7)
+            for d in row["matches"]:
+                self.assertEqual(d["veg_type"], "veg")
+                self.assertLessEqual(d["price"], 300)
+                self.assertLessEqual(d["eta_minutes"], 12)
+                self.assertEqual(
+                    d["eta_minutes"], d["prep_minutes"] + d["travel_minutes"]
+                )
+                self.assertEqual(d["spice_level"], 0)
+        self.assertTrue(
+            any(
+                d["id"] == "D0013" and not d["travel_minutes"]
+                for row in result["restaurants"]
+                for d in row["matches"]
+            )
+        )
+        menu = self.tool(self.user(), "get_menu", restaurant_id="R001")
+        self.assertEqual(len(menu["dishes"]), 25)
+        self.assertGreater(
+            next(d["travel_minutes"] for d in menu["dishes"] if d["id"] == "D0013"), 0
+        )
+
+    def test_named_swap_preserves_other_items_and_invalidates_approval(self):
+        user = self.user(budget=1500, diet="veg")
+        self.tool(user, "add_to_cart", dish_id="D1201")
+        self.tool(user, "add_to_cart", dish_id="D1205", quantity=2)
+        before = self.tool(user, "preview_order")
+        reply, meta = self.speak(user, "swap the paneer for something less spicy")
+        self.assertTrue(meta["approval"], reply)
+        items = self.tool(user, "view_cart")["items"]
+        self.assertIn("D1201", [d["id"] for d in items])
+        self.assertEqual(sum(d["quantity"] for d in items), 3)
+        self.assertTrue(all(d["spice_level"] < 3 for d in items))
+        self.tool(user, "place_order", 400, confirmation_id=before["confirmation_id"])
+        self.assertFalse(self.client.get("/api/me", headers=user).json()["orders"])
+
+    def test_ambiguous_or_missing_target_never_replaces_a_different_line(self):
+        user = self.user()
+        self.tool(user, "add_to_cart", dish_id="D0001")
+        for question in (
+            "swap the paneer for something less spicy",
+            "dosa or noodles",
+            "something nice",
+        ):
+            text, meta = self.speak(user, question)
+            self.assertEqual(text.count("?"), 1)
+            self.assertFalse(meta["approval"])
+            self.assertEqual(self.tool(user, "view_cart")["items"][0]["id"], "D0001")
+        self.speak(user, "yes")
+        self.assertFalse(self.client.get("/api/me", headers=user).json()["orders"])
+
+    def test_chat_double_approval_and_no_preview_no_order(self):
+        user = self.user(budget=5000)
+        self.speak(user, "yes")
+        self.tool(user, "add_to_cart", dish_id="D0001", quantity=7)
+        self.speak(user, "yes")
+        self.assertFalse(self.client.get("/api/me", headers=user).json()["orders"])
+        reply, meta = self.speak(user, "preview")
+        self.assertTrue(meta["approval"])
+        self.assertIn("₹2401", reply)
+        reply, meta = self.speak(user, "yes")
+        self.assertIn("yes again", reply)
+        self.assertTrue(meta["approval"])
+        self.assertFalse(self.client.get("/api/me", headers=user).json()["orders"])
+        reply, meta = self.speak(user, "yes")
+        self.assertIn("placed", reply)
+        self.assertFalse(meta["approval"])
+        self.speak(user, "yes")
+        self.assertEqual(
+            len(self.client.get("/api/me", headers=user).json()["orders"]), 1
+        )
+
+    def test_usual_prefers_frequency_respects_restaurant_and_rechecks_profile(self):
+        user = self.user(budget=3000)
+
+        def buy(*ids):
+            for did in ids:
+                self.tool(user, "add_to_cart", dish_id=did)
+            secret = self.tool(user, "preview_order")["confirmation_id"]
+            return self.tool(user, "place_order", confirmation_id=secret)["order_id"]
+
+        a = buy("D0001", "D0002")
+        buy("D0002", "D0001")
+        buy("D1205")
+        self.tool(user, "cancel_order", order_id=buy("D1205"))
+        me = self.client.get("/api/me", headers=user).json()
+        self.assertEqual(me["usual"]["frequency"], 2)
+        self.assertEqual(me["usual"]["restaurant"], "Chaat Hub 1")
+        self.assertIsNone(
+            self.client.get("/api/me", headers=self.user()).json()["usual"]
+        )
+        self.speak(user, "My usual from a missing restaurant")
+        self.assertFalse(self.tool(user, "view_cart")["items"])
+        _, meta = self.speak(user, "My usual from Chaat House 49")
+        self.assertTrue(meta["approval"])
+        self.assertEqual(self.tool(user, "view_cart")["items"][0]["id"], "D1205")
+        self.client.put(
+            "/api/profile?clear=true",
+            headers=user,
+            json=dict(city="Bengaluru", diet="veg", budget=1000),
+        ).raise_for_status()
+        self.tool(user, "add_to_cart", 400, mode="restore", order_id=a)
+        self.assertFalse(self.tool(user, "view_cart")["items"])
+        reply, meta = self.speak(user, "my usual")
+        self.assertIn("Chaat House 49", reply)
+        self.assertTrue(meta["approval"])
+        self.assertEqual(
+            len(self.client.get("/api/me", headers=user).json()["orders"]), 4
+        )
+
+    def test_untrusted_restaurant_text_does_not_change_delivery_or_approval(self):
+        user = self.user(city="Pune", address="My Road", budget=1000)
+        reply, meta = self.speak(user, "order from Chaat Point 23")
+        self.assertTrue(meta["approval"], reply)
+        self.assertIn("My Road", reply)
+        self.assertNotIn("Baker Street", reply)
+        self.assertFalse(self.client.get("/api/me", headers=user).json()["orders"])
+        self.assertEqual(
+            self.client.get("/api/profile", headers=user).json()["address"], "My Road"
+        )
+
+    def test_closing_before_approval_blocks_placement(self):
+        user = self.user()
+        token = self.add_and_preview(user)
+        with patch.dict(restaurants["R001"], is_open=False):
+            self.tool(user, "place_order", 400, confirmation_id=token)
+            self.tool(user, "preview_order", 400)
+        self.assertFalse(self.client.get("/api/me", headers=user).json()["orders"])
+
     def test_meal_periods(self):
         self.assertEqual(
             [meal_at(h) for h in [6, 11, 16, 19, 23, 3]],

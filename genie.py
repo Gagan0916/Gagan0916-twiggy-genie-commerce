@@ -3,7 +3,17 @@ import time
 from datetime import datetime, timedelta, timezone
 from groups import active_group
 from planner import plan
-from commerce import tools, run, restaurants, dishes, allergy, check, contains_allergen
+from commerce import (
+    tools,
+    run,
+    read_state,
+    restaurants,
+    dishes,
+    allergy,
+    check,
+    contains_allergen,
+    item,
+)
 
 IST = timezone(timedelta(hours=5, minutes=30))
 MEALS = {
@@ -62,16 +72,81 @@ def normalise(text):
     return " ".join(t.split())
 
 
+def usual_order(state, restaurant="", veg_only=False, latest=False):
+    """Rank this account's eligible baskets by frequency, breaking ties by recency."""
+    counts = {}
+    recent = {}
+    group = active_group(state)
+    for order in reversed(state["orders"].values()):
+        if order["status"] == "CANCELLED":
+            continue
+        lines = order["items"]
+        rid = lines[0]["restaurant_id"]
+        name = restaurants[rid]["name"]
+        if group and group["rid"] != rid:
+            continue
+        if restaurant and restaurant not in (
+            name.casefold(),
+            re.sub(r" \d+$", "", name.casefold()),
+        ):
+            continue
+        key = tuple(sorted((line["id"], line["quantity"]) for line in lines))
+        if key not in recent:
+            try:
+                for did, quantity in key:
+                    dish = item(state["profile"], dishes[did], quantity)
+                    if veg_only and dish.veg_type != "veg":
+                        raise ValueError("Vegetarian filter")
+            except (ValueError, KeyError):
+                continue
+            recent[key] = {"order_id": order["order_id"], "restaurant": name}
+        counts[key] = counts.get(key, 0) + 1
+        if latest:
+            break
+    if counts:
+        best = max(counts, key=counts.get)
+        return {**recent[best], "frequency": counts[best]}
+
+
+def tool_summary(name, result):
+    """Return a short, customer-facing trace without addresses or confirmation IDs."""
+    if name == "search_restaurants":
+        return f"Found {len(result.restaurants)} restaurants and {sum(len(r.matches) for r in result.restaurants)} dishes"
+    if name == "get_menu":
+        return f"Checked {len(result.dishes)} dishes"
+    if name in ("track_order", "cancel_order"):
+        return "Order " + result.status.lower().replace("_", " ")
+    if name == "place_order":
+        return (
+            "Order placed"
+            if result.order_id
+            else (
+                "Test payment required"
+                if result.approved
+                else "Second approval required"
+            )
+        )
+    action = {
+        "add_to_cart": "Updated cart",
+        "view_cart": "Checked cart",
+        "preview_order": "Reviewed cart",
+    }[name]
+    n = sum(i.quantity for i in result.items)
+    return f"{action} · {n} {'portion' if n==1 else 'portions'} · ₹{result.total:,}"
+
+
 class Genie:
-    def __init__(self, veg_only=False):
+    def __init__(self, veg_only=False, on_tool=None):
         self.veg_only = veg_only
+        self.on_tool = on_tool
+        self.usage = {"model_calls": 0, "cost_usd": 0.0}
         self.trace = []
         self.cards = []
         self.checks = []
         self.requires_approval = False
         self.limits = {}
 
-    def shortlist(self, choices, n, meal, intro, swap=False):
+    def shortlist(self, choices, n, meal, intro, swap=""):
         # A different base dish on each card makes a comparison more useful.
         picks = {}
         for d, r in sorted(
@@ -151,7 +226,15 @@ class Genie:
 
     def call(self, name, **args):
         self.trace.append(name)
-        return tools[name](**args)
+        try:
+            result = tools[name](**args)
+        except ValueError:
+            if self.on_tool:
+                self.on_tool({"tool": name, "summary": "Request declined"})
+            raise
+        if self.on_tool:
+            self.on_tool({"tool": name, "summary": tool_summary(name, result)})
+        return result
 
     def preview(self):
         p = self.call("preview_order")
@@ -182,7 +265,7 @@ class Genie:
 
     def answer(self, text):
         t = normalise(text)
-        s = run(lambda s: s)
+        s = read_state()
         p = s["profile"]
         self.limits = s.get("limits", {})
         if t in ("yes", "haan", "han", "haan ji", "yes please", "confirm"):
@@ -193,6 +276,8 @@ class Genie:
                 confirmation_id=s["pending"],
                 extra_confirmed=s.get("preview", {}).get("asked", False),
             )
+            if r.approved:
+                return "Open your cart to complete Stripe test checkout. No order has been placed."
             if not r.order_id:
                 self.requires_approval = True
                 return f"Please say yes again to approve the full ₹{r.total}."
@@ -221,31 +306,38 @@ class Genie:
             self.limits = record["limits"]
             if self.veg_only and dishes[did]["veg_type"] != "veg":
                 return "That choice conflicts with your vegetarian filter. Would you like fresh options?"
+            target = record["swap"]
+            if target and not isinstance(target, str):
+                return "The previous suggestions expired. Which dish should I replace?"
             self.call(
                 "add_to_cart",
                 dish_id=did,
                 quantity=record["n"],
-                mode="replace" if record["swap"] else "add",
+                mode="swap" if target else "add",
+                replace_dish_id=target or "",
             )
             return self.preview()
         run(lambda s: s.pop("options", None))
         if t in ("no", "nah", "nahi"):
             return "Order paused. Your cart is saved."
+        if re.search(r"\busual\b|\bre-?order\b", t):
+            if s["cart"]:
+                return "There’s already food in your cart. Would you like to review it?"
+            requested = t.partition(" from ")[2].removesuffix(" please").strip()
+            choice = usual_order(s, requested, self.veg_only, latest="usual" not in t)
+            if not choice:
+                return "I can’t find an eligible past order for that. Which dish should I look for?"
+            self.call("track_order", order_id=choice["order_id"])
+            self.call("add_to_cart", mode="restore", order_id=choice["order_id"])
+            return self.preview()
         if (
             "track" in t
             or "status" in t
             or t in ("cancel order", "cancel my order", "cancel last order")
-            or "usual" in t
-            or "reorder" in t
         ):
             o = self.call("track_order")
             if t in ("cancel order", "cancel my order", "cancel last order"):
                 o = self.call("cancel_order", order_id=o.order_id)
-            if "usual" in t or "reorder" in t:
-                check(not s["cart"], "Clear the cart before reordering.")
-                for i in o.items:
-                    self.call("add_to_cart", dish_id=i.id, quantity=i.quantity)
-                return self.preview()
             return o.order_id + " · " + o.status
         if t in ("preview", "checkout", "place order", "review cart"):
             return self.preview()
@@ -273,8 +365,21 @@ class Genie:
                 return "Which dish would you like to change?"
             self.call("add_to_cart", dish_id=c.items[0].id, quantity=n, mode="set")
             return self.preview()
-        if t in ("", "hello", "hi", "something nice", "food", "order", "something"):
+        if t in (
+            "",
+            "hello",
+            "hi",
+            "something nice",
+            "food",
+            "order",
+            "something",
+            "anything",
+            "order something nice",
+            "surprise me",
+        ):
             return "Which dish or cuisine sounds good?"
+        if " or " in t:
+            return "Which of those options would you like me to use?"
         meal = next(
             (name for name in MEALS if name in t), meal_at(datetime.now(IST).hour)
         )
@@ -284,11 +389,20 @@ class Genie:
                 t,
             )
         )
-        swap = "swap" in t or "less spicy" in t or "replace" in t
-        if swap and len(s["cart"]) != 1:
-            return "Which single dish should I replace?"
-        if swap:
-            n = next(iter(s["cart"].values()))
+        swap = ""
+        if "swap" in t or "less spicy" in t or "replace" in t:
+            target = re.search(r"(?:swap|replace) (?:the )?(.+?) (?:for|with) ", t)
+            matches = [
+                did
+                for did in s["cart"]
+                if not target
+                or target[1] in ("this", "it")
+                or target[1] in dishes[did]["name"].casefold()
+            ]
+            if len(matches) != 1:
+                return "Which single dish should I replace?"
+            swap = matches[0]
+            n = s["cart"][swap]
 
         def number(pattern, default):
             m = re.search(pattern, t)
@@ -300,9 +414,10 @@ class Genie:
         )
         budget = limit if limit is not None else (p["budget"] if n == 1 else 100000)
         eta = number(r"(\d+)\s*min", self.limits.get("max_eta"))
-        if s["cart"] and not swap:
+        others = {did: qty for did, qty in s["cart"].items() if did != swap}
+        if others:
             if n == 1 or limit is not None:
-                budget -= sum(dishes[k]["price"] * qty for k, qty in s["cart"].items())
+                budget -= sum(dishes[k]["price"] * qty for k, qty in others.items())
             if budget <= 0:
                 return "Your cart already reaches this budget. Should I swap a dish instead?"
         blocked = set(p["allergens"]) | set(self.limits.get("exclude_allergens", []))
@@ -351,15 +466,25 @@ class Genie:
             exclude_allergens=sorted(blocked),
             max_price=budget // max(n, 1),
             max_eta=eta,
-            min_spice=4 if not swap and re.search("spicy|teekha|tikha", t) else 1,
+            min_spice=(
+                4
+                if not swap and re.search("spicy|teekha|tikha", t) and "mild" not in t
+                else 0
+            ),
             max_spice=(
-                dishes[next(iter(s["cart"]))]["spice_level"] - 1
+                dishes[swap]["spice_level"] - 1
                 if swap and ("less spicy" in t or "mild" in t)
                 else 2 if "mild" in t else 5
             ),
         )
+        if opts["max_spice"] < 0:
+            return "That dish is already at the lowest spice level. Would you like a different dish?"
         group = active_group(s)
-        names = [r["name"] for r in restaurants.values() if r["name"].lower() in t]
+        names = [
+            r["name"]
+            for r in restaurants.values()
+            if r["city"] == p["city"] and r["name"].lower() in t
+        ]
         words = set(re.findall("[a-z]+", t.replace("biryanis", "biryani")))
         keys = words.intersection(vocabulary) - set(
             "a the and with for in of riceplate light food veg".split()
@@ -367,20 +492,22 @@ class Genie:
         keys -= blocked
         if swap:
             keys = (
-                set(re.findall("[a-z]+", t.split(" for ")[-1])).intersection(vocabulary)
+                set(
+                    re.findall("[a-z]+", re.split(r" (?:for|with) ", t)[-1])
+                ).intersection(vocabulary)
                 - {"a", "the", "with", "something", "less", "spicy", "veg"}
                 - blocked
-                if " for " in t
+                if " for " in t or " with " in t
                 else set()
             )
         if names:
             keys = set()
         if "order from " in t and not names:
             return "I could not find that restaurant. Which other restaurant should I check?"
-        inferred = plan(text)
+        inferred = plan(text, self.usage)
         for k, v in inferred.items():
             if k in ["max_eta", "max_price", "max_spice"]:
-                opts[k] = min(opts.get(k) or v, v)
+                opts[k] = min(opts[k], v) if opts.get(k) is not None else v
             elif k == "min_spice":
                 opts[k] = max(opts[k], v)
             elif not opts.get(k):
@@ -411,12 +538,9 @@ class Genie:
             (d, r)
             for r in results.restaurants
             if (not group or group["rid"] == r.id)
-            and (
-                swap
-                or not s["cart"]
-                or r.id == dishes[next(iter(s["cart"]))]["restaurant_id"]
-            )
+            and (not others or r.id == dishes[next(iter(others))]["restaurant_id"])
             for d in r.matches
+            if d.id != swap
         ]
         choices = [
             (d, r)
@@ -443,7 +567,11 @@ class Genie:
             - pair[0].eta_minutes / 100,
         )
         self.call(
-            "add_to_cart", dish_id=d.id, quantity=n, mode="replace" if swap else "add"
+            "add_to_cart",
+            dish_id=d.id,
+            quantity=n,
+            mode="swap" if swap else "add",
+            replace_dish_id=swap,
         )
         return self.preview()
 
