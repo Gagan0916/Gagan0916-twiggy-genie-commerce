@@ -92,11 +92,13 @@ export function categories(catalog) {
     .filter((x) => names.some((n) => n.includes(term(x.label))));
 }
 export const eta = (r) => Math.min(...r.matches.map((d) => d.eta_minutes));
+export const distance = (r) => r.matches[0].distance_km;
 export const cheapest = (r) => Math.min(...r.matches.map((d) => d.price));
 export const bySort = {
   Recommended: (a, b) => b.rating - a.rating,
   "Fastest delivery": (a, b) => eta(a) - eta(b),
   "Top rated": (a, b) => b.rating - a.rating,
+  "Nearest first": (a, b) => distance(a) - distance(b),
   "Lowest price": (a, b) => cheapest(a) - cheapest(b),
 };
 export function results(catalog, f, query, saved) {
@@ -106,6 +108,7 @@ export function results(catalog, f, query, saved) {
     if (
       (f.saved && !saved.includes(r.id)) ||
       r.rating < f.rating ||
+      (f.near && distance(r) > f.near) ||
       (f.cuisine && r.cuisine !== f.cuisine)
     )
       continue;
@@ -191,7 +194,7 @@ function nearWord(a, b) {
     b.slice(i + Number(b.length > a.length))
   );
 }
-function queryTest(query) {
+export function queryTest(query) {
   let text = query.toLowerCase().replace(/non[ -]veg/g, "nonveg");
   const cap = text.match(/(?:under|below|up to|within|less than)\s*₹?\s*(\d+)/);
   const eta = text.match(/(\d+)\s*min/);
