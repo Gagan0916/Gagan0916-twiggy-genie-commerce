@@ -5,3 +5,6 @@ __pycache__/
 .git
 .vercel/
 dist/
+.twiggy-postgres/
+*.sqlite*
+*.dump

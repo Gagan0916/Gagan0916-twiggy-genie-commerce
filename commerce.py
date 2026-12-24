@@ -221,7 +221,7 @@ def read_state():
     return json.loads(row[0])
 
 
-def run(fn, *, check_participants=False, **kwargs):
+def run(fn, *, check_participants=False, after_save=None, **kwargs):
     with db() as c:
         c.execute("BEGIN IMMEDIATE")
         uid = identity.get()
@@ -245,10 +245,13 @@ def run(fn, *, check_participants=False, **kwargs):
         before = (dict(s["cart"]), dict(s["profile"]))
         result = fn(s, **kwargs)
         if before != (s["cart"], s["profile"]):
+            s.pop("clarification", None)
             s["cart_version"] = version + 1
             if isinstance(result, Result) and not result.order_id:
                 result.cart_version = version + 1
         save_state(c, uid, s, old)
+        if after_save is not None:
+            after_save(c, result)
         return result
 
 
@@ -353,7 +356,9 @@ def browse(
     veg_type=None,
 ):
     excluded = normalize_allergens(exclude_allergens)
-    query, q_diet, price = parse_search(query)
+    query, q_diet, price, minutes = parse_search(query)
+    if minutes is not None:
+        max_eta = minutes if max_eta is None else min(max_eta, minutes)
     if query in ("dessert", "desserts", "sweets", "mithai") and not cuisine:
         cuisine, query = "Desserts", ""
     if city and city.casefold() != profile["city"].casefold():
@@ -618,7 +623,7 @@ def clear_cart() -> Result:
 
     def clear(s):
         s["cart"] = {}
-        for key in ("group", "pending", "preview", "limits", "options"):
+        for key in ("group", "pending", "preview", "limits", "options", "clarification"):
             s.pop(key, None)
         return cart(s)
 
@@ -679,7 +684,14 @@ def preview_order() -> Result:
         r.requires_extra_confirmation = r.total > r.confirmation_limit
         r.confirmation_id = secrets.token_urlsafe(32)
         r.checkout = checkout_mode()
-        check(r.checkout in ("demo", "stripe_test"), "Checkout unavailable.")
+        check(
+            r.checkout in ("demo", "stripe_test", "stripe_live"),
+            "Checkout unavailable.",
+        )
+        check(
+            not s.get("evaluation") or r.checkout != "stripe_live",
+            "Live checkout is unavailable for evaluation accounts.",
+        )
         r.expires_at = time.time() + 300
         s["preview"] = dict(
             r.model_dump(), owner=identity.get(), profile_snapshot=dict(s["profile"])
@@ -732,7 +744,7 @@ def commit_order(s, r):
 
 @mcp.tool()
 def place_order(confirmation_id: str, extra_confirmed: bool = False) -> Result:
-    """Only after explicit approval. First omit extra_confirmed. If challenged ask again and only then send extra_confirmed=true with the same ID. Test checkout requires payment verification on the site."""
+    """Only after explicit approval. First omit extra_confirmed. If challenged ask again and only then send extra_confirmed=true with the same ID. Stripe checkout requires payment verification on the site."""
 
     def place(s):
         p, r = cart_for_confirmation(s, confirmation_id)
@@ -743,7 +755,7 @@ def place_order(confirmation_id: str, extra_confirmed: bool = False) -> Result:
             if not extra_confirmed:
                 p["asked"] = True
             return Result(**p)
-        if p["checkout"] == "stripe_test":
+        if p["checkout"] in ("stripe_test", "stripe_live"):
             p["approved"] = True
             return Result(**p)
         check(p["checkout"] == "demo", "Checkout unavailable.")
@@ -764,6 +776,10 @@ def status(s, oid, cancel=False):
     if o["status"] != "CANCELLED":
         o["status"] = stages[index]
     if cancel:
+        check(
+            o.get("payment_status") != "paid_verified",
+            "Contact the merchant to cancel and refund a paid order.",
+        )
         check(o["status"] in ("PLACED", "ACCEPTED"), "Cancellation window closed.")
         o.update(status="CANCELLED", cancelled_at=now)
     o["timeline"] = [

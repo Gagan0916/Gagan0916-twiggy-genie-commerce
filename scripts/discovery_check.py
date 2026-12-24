@@ -7,6 +7,82 @@ from urllib.parse import urlsplit
 from playwright.sync_api import expect, sync_playwright
 
 
+def check_search(page):
+    search = page.locator("#query")
+    cards = page.locator("#grid .productCard")
+
+    def submit(query):
+        search.fill(query)
+        search.press("Enter")
+        expect(page.locator("#title")).to_contain_text(query)
+        expect(page.locator("#hints")).to_be_hidden()
+
+    assert page.locator("#quickFilters").evaluate(
+        """el => el.scrollWidth <= el.clientWidth &&
+        [...el.children].every(b => b.scrollWidth <= b.clientWidth &&
+        b.getBoundingClientRect().right <= innerWidth)"""
+    )
+    expect(page.locator("#estimateOrigin")).to_contain_text("city centre")
+    query = "dosa within 30 minutes under ₹300"
+    submit(query)
+    expect(cards).to_have_count(3)
+    expected = cards.evaluate_all("cs => cs.map(c => c.dataset.dish)")
+    submit("dosai below Rs. 300 in 30 mins")
+    assert cards.evaluate_all("cs => cs.map(c => c.dataset.dish)") == expected
+    assert page.locator("#grid .productCost strong").all_inner_texts() == ["₹272"] * 3
+    page.click("#filters")
+    page.click("[data-key=veg][data-id=true]")
+    page.click('[data-key=price][data-id="198"]')
+    page.click("[data-act=applyFilters]")
+    expect(page.locator("#filterCount")).to_have_text("2")
+    expect(cards).to_have_count(0)
+    page.click("#grid [data-act=clearFilters]")
+    expect(search).to_have_value("dosai below Rs. 300 in 30 mins")
+    expect(cards).to_have_count(3)
+    expect(page.locator("#veg")).to_have_attribute("aria-pressed", "false")
+
+    # Dish suggestions must keep both limits when they replace the dish name.
+    submit(query)
+    search.focus()
+    page.locator("#hints [data-act=recent]").first.click()
+    assert "within 30 minutes under ₹300" in search.input_value()
+    cards.first.locator(".productTitle").click()
+    expect(page.locator(".etaDetail").first).to_contain_text("min travel")
+    page.fill("#menuSearch", "")
+    prices = page.locator(".dish .menuCost b").all_inner_texts()
+    assert prices and all(int(p.strip("₹")) < 300 for p in prices)
+    times = page.locator(".dish .rowinfo").all_inner_texts()
+    assert all(int(t.split()[-2]) <= 30 for t in times)
+    fastest = min(int(t.split()[-2]) for t in times)
+    expect(page.locator("#menuETA")).to_contain_text(f"From {fastest} min")
+    page.fill("#menuSearch", "under ₹1")
+    expect(page.locator("#menuETA")).to_be_empty()
+    page.click(".menu [data-act=close]")
+
+    submit("dosa within 30 minutes under ₹200")
+    expect(cards).to_have_count(0)
+    expect(page.locator("#grid")).to_contain_text("No matches")
+    page.locator(".alternatives button").first.click()
+    assert "within 30 minutes under ₹200" in search.input_value()
+    expect(cards.first).to_be_visible()
+    prices = page.locator("#grid .productCost strong").all_inner_texts()
+    assert prices and all(int(p.strip("₹")) < 200 for p in prices)
+    submit("Biryani Express")
+    page.click("#places")
+    search.focus()
+    expect(page.locator("#hints [data-act=openPlace]").first).to_be_visible()
+    expect(page.locator("#hints [data-act=recent]")).to_have_count(0)
+    search.press("Escape")
+    page.click("[data-act=clearQuery]")
+    search.focus()
+    page.click("#hints [data-act=clearRecent]")
+    expect(page.locator("#hints")).to_be_hidden()
+    search.press("Tab")
+    search.focus()
+    expect(page.locator("#hints")).to_be_hidden()
+    search.press("Tab")
+
+
 def check(browser, width, url):
     errors = []
     page = browser.new_page(
@@ -16,6 +92,7 @@ def check(browser, width, url):
     page.on("pageerror", lambda exc: errors.append(str(exc)))
     page.goto(url)
     page.wait_for_selector(".restaurant")
+    check_search(page)
     if width > 740:
         page.click(".arrows [data-act=next]")
         expect(page.locator(".arrows [data-act=prev]")).to_be_enabled()
@@ -90,7 +167,8 @@ def check(browser, width, url):
     assert not errors, errors
     page.close()
     print(
-        width, "restaurant discovery, menu filters, cart switch and Genie draft passed"
+        width,
+        "search limits, restaurants, menu filters, cart switch and Genie draft passed",
     )
 
 

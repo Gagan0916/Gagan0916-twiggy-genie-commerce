@@ -108,7 +108,17 @@
               </div>
             </div>
             <div>
-              <label for="password">Password</label>
+              <div class="passwordLine">
+                <label for="password">Password</label
+                ><button
+                  class="link"
+                  id="forgot"
+                  type="button"
+                  data-act="recover"
+                >
+                  Forgot password?
+                </button>
+              </div>
               <div class="entryInput">
                 <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
                   <rect x="4" y="10" width="16" height="11" rx="2.5" />
@@ -312,7 +322,6 @@
             <div class="rail" id="rail"></div>
           </section>
         </div>
-        <div id="separate"></div>
         <section id="restaurants" aria-labelledby="title">
           <div class="heading toplist">
             <h2 id="title">Top restaurants near you</h2>
@@ -332,27 +341,50 @@
             aria-label="Filters and sorting"
           >
             <button data-act="filters" id="filters">
-              Filters<i data-icon="sliders-horizontal"></i>
+              <i data-icon="sliders-horizontal"></i>Filters<span
+                id="filterCount"
+                hidden
+              ></span>
             </button>
             <button data-act="sort" id="sort">
               <span>Sort by</span><i data-icon="chevron-down"></i>
             </button>
-            <button data-act="fastFilter" data-id="time">
-              <i data-icon="zap"></i>Within 30 min
-            </button>
-            <button data-act="fastFilter" data-id="rating">Ratings 4.5+</button>
             <button data-act="veg" id="veg" aria-pressed="false">
               <i class="foodtype veg"></i>Veg only
             </button>
-            <button data-act="fastFilter" data-id="price">Under ₹199</button>
-            <button data-act="fastFilter" data-id="near">
-              <i data-icon="map-pin"></i>Within 5 km
+            <button
+              data-act="fastFilter"
+              data-id="time"
+              aria-label="Within 30 minutes"
+            >
+              <i data-icon="zap"></i
+              ><span><span class="wideLabel">Within </span>30 min</span>
             </button>
+            <button
+              data-act="fastFilter"
+              data-id="rating"
+              aria-label="Ratings 4.5 and above"
+            >
+              <i data-icon="star"></i>4.5+
+            </button>
+            <button data-act="fastFilter" data-id="price">Under ₹199</button>
+            <button
+              data-act="fastFilter"
+              data-id="near"
+              aria-label="Within 5 km"
+            >
+              <i data-icon="map-pin"></i
+              ><span><span class="wideLabel">Within </span>5 km</span>
+            </button>
+          </div>
+          <div id="applied"></div>
+          <div class="resultInfo">
+            <span id="resultCount" role="status"></span>
+            <button id="estimateOrigin" data-act="location"></button>
             <button id="compare" data-act="compare" hidden>
               <i data-icon="scale"></i>Compare picks
             </button>
           </div>
-          <div id="applied"></div>
           <div id="grid" aria-live="polite">
             <div class="skeleton"></div>
             <div class="skeleton"></div>
@@ -360,10 +392,12 @@
             <div class="skeleton"></div>
           </div>
         </section>
+        <div id="separate"></div>
         <div id="shelves"></div>
         <footer>
-          Menu photos are illustrative. Delivery is simulated. No payment is
-          collected.<button data-act="profile">Food preferences</button
+          Menu photos are illustrative. Delivery is simulated.
+          <span id="paymentInfo">Review payment details at checkout.</span
+          ><button data-act="profile">Food preferences</button
           ><button data-act="orders">My orders</button>
         </footer>
       </div>

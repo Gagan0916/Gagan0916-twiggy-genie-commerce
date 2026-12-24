@@ -2,15 +2,28 @@
 
 Twiggy is an Indian food-ordering simulator. Ask for a meal in ordinary language, inspect compatible choices, edit a shared cart and approve a simulated order. The web assistant and external MCP clients call the same Python commerce functions.
 
-**Round 2 · Restaurant discovery** · [Six-minute walkthrough](WALKTHROUGH.md) · [Test evidence](docs/REQUIREMENTS_CHECKLIST.md) · [Architecture](ARCHITECTURE.md) · [Deployment](DEPLOYMENT.md)
+**Round 2 · Genie ordering** · [Six-minute walkthrough](WALKTHROUGH.md) · [Test evidence](docs/REQUIREMENTS_CHECKLIST.md) · [Architecture](ARCHITECTURE.md) · [Deployment](DEPLOYMENT.md)
 
 ![Twiggy home page with search, dish shortcuts and nearby restaurants](docs/storefront.png)
 
 ## Browse restaurants
 
-Choose your city, then browse nearby restaurants or switch to **Dishes**. Cards show the lowest eligible price and fastest estimate across matched dishes. They can come from different dishes. Open the menu to see the price, rating and delivery estimate for each item. Use **Within 5 km** to limit distance or sort by **Nearest first**. Distances use the saved delivery coordinates or the city centre.
+Choose your city, then browse nearby restaurants or switch to **Dishes**. Cards show the lowest eligible price and fastest estimate across matched dishes. They can come from different dishes. Open a menu to see the prep and travel times for each item. The simulator adds three minutes per straight-line kilometre, rounded up. Tap **From city centre** to set a GPS location. A manually entered address alone does not change the distance calculation.
 
-Press `/` to search. Use the arrow keys and Enter to select a suggestion. **Ask Genie** opens your search as an editable message. Send it when you’re ready. A cart can contain items from one restaurant. Twiggy asks before replacing it.
+Press `/` to search. Try **dosa within 30 minutes under ₹300** in Bengaluru. Reversing the price and time clauses gives the same results. “Under” and “below” exclude the stated value. “Within” and “up to” include it. The storefront and MCP search filter the per-dish price. Genie accounts for portions and the existing cart when you set a total budget.
+
+Use the arrow keys and Enter to select a suggestion. Dish suggestions and empty-search alternatives retain price, time and diet limits. Restaurant names appear separately below dish results. **Clear filters** keeps the typed query. To erase the current tab’s recent searches, focus the empty search box and choose **Clear recent searches**.
+
+Compare the [₹300 results](docs/search.png) with the [₹200 alternatives](docs/alternatives.png). The second screen keeps alternatives separate and leaves the cart unchanged.
+
+**Ask Genie** opens your search as an editable message. Send it when you’re ready. A cart can contain items from one restaurant. Twiggy asks before replacing it.
+
+## Chat with Genie
+
+- Ask “Order something good for dinner”. Genie asks which dish or cuisine you want and leaves the basket alone. “Dinner for two under ₹600 within 30 minutes, no peanuts” carries those limits into the next answer, such as “Dosa”.
+- Try “Order Kadai Paneer from Chaat House 49” in Bengaluru, then “make it two” and “swap the paneer for something less spicy”. Genie looks for a milder dish at the same restaurant and at the same or a lower price. If the price must increase or the restaurant must change, pick a replacement first. The cards show the price difference for all portions.
+- If Genie asks which cart line to edit, answer with the dish name. Clarification context expires after five minutes or when the cart or profile changes.
+- An unavailable dish or restaurant can produce alternatives. Select one by name on its card or say “Add the first one”. Review the new cart, then approve. A selection alone never places an order.
 
 ## Hosted demo
 
@@ -21,7 +34,22 @@ The [Vercel website](https://twiggygenie-phi.vercel.app/) and [Render API](https
 - MCP · `https://twiggy-genie-commerce.onrender.com/mcp` over Streamable HTTP
 - Development · `http://127.0.0.1:8081/` and `/#login` for the animated sign-in route
 
-## Start locally
+## Storage, recovery and payments
+
+For persistent local PostgreSQL on a supported Unix machine, create a Python 3.12 virtual environment, then run these commands from the project directory as a non-root user.
+
+```sh
+python -m pip install -r requirements-local.txt
+python launch.py --postgres --no-browser
+```
+
+The database uses a private Unix socket. Repeating this command reopens the same `.twiggy-postgres/data` directory. The workspace preview runs separately in `.twiggy-postgres/preview/data`. Each directory allows one launcher at a time. Keep both directories private and outside version control. A hosted deployment needs its own managed PostgreSQL URL and backups. The [deployment guide](DEPLOYMENT.md) covers the read-only SQLite import, validation and rollback.
+
+In **Account → Account recovery**, confirm your password to create a single-use backup code. Save the code in a password manager. Use **Forgot password?** on the [login screen](http://127.0.0.1:8081/#login) to redeem it or request an email link when email delivery is configured. Resetting your password ends existing sessions and invalidates pending approvals. [Recovery screen](docs/recovery.png)
+
+Checkout defaults to `demo`. Stripe Checkout uses verified server responses and signed webhooks. The browser redirect and webhook share a database receipt so retries cannot create duplicate orders. A verified payment with an expired or changed preview appears in **My orders** for manual review. Do not pay again. Keep the simulator in demo or test mode. Real dispatch and automated refunds are outside this release.
+
+## Start locally with SQLite
 
 Use Python 3.12 in the extracted project directory. Static files alone cannot run the application. Choose a new SQLite filename for a disposable demo.
 
@@ -97,17 +125,22 @@ Run `npx --yes @modelcontextprotocol/inspector@2.20.0`. Select Streamable HTTP, 
 python evaluate.py --local
 ```
 
-This command runs all 40 official cases in a fresh SQLite database, drives real FastAPI routes, disables the external planner and writes [JSON](docs/evaluation.json) and [a readable report](docs/evaluation.md). Every case starts with a fresh bearer and profile. Tool status, preview contents and the persisted order are checked before crediting completion. The pre-existing strict fulfilment criteria remain in force.
+This runs all 40 supplied intents through FastAPI with fresh identities and temporary SQLite. It saves the [strict results](docs/evaluation.md) and [per-turn traces](docs/evaluation.json). The strict run passed **34/40 (85%)**, with 17 verified demo orders. The other successes include appropriate clarifications and refusals. The six misses are three unavailable biryani requests, one missing venue and two desserts without an eligible match under ₹150.
 
-Run | Success | Violations | Verified orders | Calls per case | Mean | P50 | P95
----|---:|---:|---:|---:|---:|---:|---:
-[Before, localhost HTTP](docs/baseline.json) | 34/40 | 0 | 17 | 2.10 | 411.3 ms | 321.3 ms | 642.1 ms
-[Branch, localhost HTTP](docs/evaluation-http.md) | 34/40 | 0 | 17 | 2.95 | 242.9 ms | 175.6 ms | 424.9 ms
-[Branch, in-process test client](docs/evaluation.md) | 34/40 | 0 | 17 | 2.95 | 533.7 ms | 404.8 ms | 1,178.4 ms
+A second, optional simulation explicitly selects the first alternative when Genie offers one after a miss. The simulated customer checks the selection against the card and preview before confirming. Run it separately with the following command.
 
-The offline result is **85%**. Both branch runs observed zero diet, allergen, explicit budget or unauthorized-order violations. Across 58 chat turns, input tokens, output tokens, planner calls, average and total inference cost were all zero. Timing includes streamed words and approvals and varies with local load. The UI pacing changed, so latency differences are not solely database performance. The extra read of saved preferences contributes to the increased tool count.
+```sh
+python evaluate.py --local --accept-alternatives
+```
 
-Six unfilled requests keep this below 38/40. See the [catalogue evidence and failure analysis](docs/failure-analysis.md). This is an internal evaluation. Hidden competition tasks and live model performance remain unknown.
+Run | Original requests passed | Verified substitute orders | Total verified orders | Violations | Calls per case | Mean | P50 | P95
+---|---:|---:|---:|---:|---:|---:|---:|---:
+[Strict](docs/evaluation.md) | 34/40 | 0 | 17 | 0 | 2.83 | 251.7 ms | 225.6 ms | 411.4 ms
+[Explicit alternatives](docs/evaluation-alternatives.md) | 34/40 | 4 | 21 | 0 | 3.17 | 345.9 ms | 353.1 ms | 773.3 ms
+
+The separate simulation resolved **38/40 conversations including four substitutions**. Those substitutions remain misses under the original rubric. The 38/40 strict target is still unmet. See the [six cases](docs/failure-analysis.md) and [alternative order traces](docs/evaluation-alternatives.json).
+
+Both runs recorded zero diet, allergen, stated-budget and unauthorized-order violations. The strict and follow-up runs used 58 and 68 chat turns respectively. Both used the offline parser with zero model calls, zero input and output tokens, and $0 average and total inference cost. Latency includes streamed text and approvals and varies with local load. The [earlier HTTP baseline](docs/baseline.json) also passed 34/40. Competition results and live model performance remain unknown.
 
 For a separate HTTP measurement, use a disposable server and run `python evaluate.py http://127.0.0.1:8081 --output docs/evaluation-http.json`. For provider mode, first set OPENAI_API_KEY and optional MODEL, MODEL_URL and per-million pricing variables on a separate server, then choose a different output file. Only user text goes to the search planner. Provider failure falls back to local parsing. Unknown cost is reported as null.
 
@@ -120,6 +153,9 @@ python -m unittest discover -s tests -v
 python scripts/persistence_check.py
 python -m pip install pgserver==0.1.4 playwright
 python scripts/persistence_check.py --postgres
+python scripts/launcher_check.py
+python scripts/transfer_check.py
+python scripts/recovery_check.py
 export STORE_URL=http://127.0.0.1:8081
 python scripts/mcp_check.py "$STORE_URL"
 npm exec --yes --package=@modelcontextprotocol/inspector@2.20.0 -- python scripts/inspector_check.py "$STORE_URL"

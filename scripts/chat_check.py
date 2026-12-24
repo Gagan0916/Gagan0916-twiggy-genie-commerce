@@ -28,8 +28,11 @@ def check(base):
         )
         client.headers["Authorization"] = "Bearer " + token
 
+        def state():
+            return client.get("/api/me").raise_for_status().json()
+
         def orders():
-            return client.get("/api/me").raise_for_status().json()["orders"]
+            return state()["orders"]
 
         browser = pw.chromium.launch(executable_path=shutil.which("chromium"))
         p = browser.new_page(viewport={"width": 390, "height": 844})
@@ -41,9 +44,18 @@ def check(base):
         p.goto(base)
         p.wait_for_selector(".restaurant")
         p.click(".hero [data-act=chat]")
-        p.fill("#chatText", "Order Mysore Masala Dosa")
-        p.press("#chatText", "Enter")
+
+        def send(text):
+            expect(p.locator("#chatForm .send")).to_be_enabled()
+            p.fill("#chatText", text)
+            p.press("#chatText", "Enter")
+
         yes = p.locator("#messages [data-id=yes]")
+        send("Order something good for dinner")
+        expect(p.locator("#messages .bubble").last).to_contain_text("dish or cuisine")
+        expect(yes).to_be_hidden()
+        assert not state()["cart"]["items"] and not orders()
+        send("Order Mysore Masala Dosa")
         expect(yes).to_be_visible()
         p.click("#messages summary")
         expect(p.locator("#messages details")).to_contain_text("preview_order")
@@ -75,6 +87,26 @@ def check(base):
         print(
             "Order acceptance appeared in chat. My usual restored the previous basket for review."
         )
+        send("Clear cart")
+        expect(p.locator("#messages .bubble").last).to_contain_text("Cart cleared")
+        expect(p.locator("#chatForm .send")).to_be_enabled()
+        client.post(
+            "/api/tools/add_to_cart", json={"dish_id": "D0009", "quantity": 2}
+        ).raise_for_status()
+        original = state()["cart"]
+        send("Something less spicy")
+        first = p.locator("#messages .pickOption:enabled").first
+        expect(first.locator(".swapDetails")).to_contain_text("more")
+        expect(yes).to_be_hidden()
+        assert state()["cart"] == original
+        assert p.locator("#messages").evaluate(
+            "el => el.scrollWidth <= el.clientWidth + 1"
+        )
+        first.click()
+        expect(yes).to_be_visible()
+        assert state()["cart"]["total"] > original["total"]
+        assert len(orders()) == 1 and not errors, errors
+        print("Ambiguous dinner and higher-priced swap both waited for a choice.")
         browser.close()
 
 

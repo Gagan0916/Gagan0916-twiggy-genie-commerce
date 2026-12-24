@@ -45,16 +45,44 @@ def matches(query, name):
     )
 
 
+_BOUND = r"under|below|up to|within|less than"
+_TIME = re.compile(rf"\b(?:({_BOUND}|in)\s*)?(\d+)\s*(?:minutes?|mins?)\b")
+_CURRENCY = r"(?:₹|rs\.?|inr)"
+_PRICE = re.compile(
+    rf"(?:\b({_BOUND}|budget)\s*{_CURRENCY}?|₹|\b(?:rs\.?|inr))"
+    r"\s*(\d+)\b(?:\s*rupees?\b)?"
+)
+
+
+def search_limits(text):
+    """Consume minute expressions before prices, regardless of clause order."""
+    text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", text.lower())
+
+    def extract(pattern, source):
+        bounds = []
+
+        def consume(match):
+            strict = match[1] in ("under", "below", "less than")
+            bounds.append(int(match[2]) - int(strict))
+            return " "
+
+        rest = pattern.sub(consume, source)
+        return rest, min(bounds, default=None)
+
+    text, minutes = extract(_TIME, text)
+    text, price = extract(_PRICE, text)
+    return text, price, minutes
+
+
 def parse_search(query):
-    q = query.lower().replace("non-veg", "nonveg").replace("non veg", "nonveg")
-    cap = re.search(r"(?:under|below|up to|within|less than)\s*₹?\s*(\d+)", q)
-    if cap:
-        q = q.replace(cap[0], "")
+    q, price, minutes = search_limits(query)
+    q = re.sub(r"\bnon[ -]?veg(?:etarian)?\b", "nonveg", q)
     diet = re.search(r"\b(jain|veg(?:etarian)?|eggetarian|nonveg)\b", q)
     if diet:
         q = q.replace(diet[0], "")
     return (
-        re.sub(r"\b(food|friendly|dishes|meals)\b", "", q).strip(),
+        re.sub(r"\b(food|friendly|dishes|meals?|and|in)\b", "", q).strip(" ,."),
         ("veg" if diet and diet[1] == "vegetarian" else diet[1] if diet else None),
-        int(cap[1]) if cap else None,
+        price,
+        minutes,
     )

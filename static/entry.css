@@ -542,3 +542,33 @@ body[data-entry="splash"] {
     transition: none !important;
   }
 }
+
+.passwordLine {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+#forgot {
+  font-size: 13px;
+  color: var(--dark);
+  margin-bottom: 6px;
+}
+#backupValue {
+  display: block;
+  border-radius: 14px;
+  padding: 18px;
+  background: #f6f6f3;
+  color: var(--ink);
+  margin: 24px 0 14px;
+  font-size: 17px;
+  line-height: 1.65;
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+#recoveryForm input {
+  width: 100%;
+}
+#recoveryForm .primary {
+  background: var(--dark);
+}

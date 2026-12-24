@@ -249,6 +249,7 @@ header.compact {
 .hero .search input {
   align-self: stretch;
   letter-spacing: -0.018em;
+  text-overflow: ellipsis;
 }
 .hero .search input::placeholder {
   color: #76777d;
@@ -381,11 +382,10 @@ header.compact {
   color: var(--ink);
 }
 .tools {
-  overflow: auto;
-  scrollbar-width: none;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px;
   padding: 4px 0;
-  margin: -4px 0 15px;
+  margin: -4px 0 6px;
 }
 .tools button {
   font-size: 13px;
@@ -400,8 +400,130 @@ header.compact {
   color: #ed5606;
   fill: currentColor;
 }
+.tools [data-id="rating"] svg {
+  color: var(--leaf);
+  fill: currentColor;
+}
+#filterCount {
+  border-radius: 100%;
+  color: white;
+  background: var(--dark);
+  font-size: 11px;
+  min-width: 18px;
+  line-height: 18px;
+}
+#applied:not(:empty) {
+  margin: 6px 0 10px;
+  gap: 12px;
+}
+.resultInfo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--sub);
+  margin-bottom: 12px;
+}
+.resultInfo button {
+  min-height: 32px;
+  gap: 5px;
+  font-weight: 650;
+}
+.resultInfo svg {
+  width: 15px;
+  height: 15px;
+}
+#estimateOrigin {
+  color: var(--sub);
+}
 #compare {
   margin-left: auto;
+  color: var(--dark);
+}
+.resultInfo button:hover {
+  text-decoration: underline;
+}
+.alternatives .quickFilters {
+  margin: 0;
+  justify-content: center;
+}
+.empty.alternatives {
+  padding-block: 18px;
+}
+.alternatives strong {
+  margin-top: 9px;
+  font-size: 14px;
+}
+.storeSummary small {
+  display: block;
+  margin-top: 4px;
+  color: var(--sub);
+  font-size: 12px;
+}
+#title {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+@media (max-width: 1020px) {
+  #quickFilters {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    margin-right: 0;
+    padding-right: 0;
+  }
+  #quickFilters button {
+    grid-column: span 4;
+    padding: 0 3px;
+    gap: 5px;
+  }
+  #quickFilters [data-act="fastFilter"] {
+    grid-column: span 3;
+  }
+  #sort span {
+    text-overflow: ellipsis;
+    overflow: hidden;
+  }
+}
+@media (max-width: 560px) {
+  .hero .search input:not(:focus) {
+    font-size: 15px;
+  }
+  #quickFilters .wideLabel {
+    display: none;
+  }
+  #quickFilters {
+    margin-bottom: 3px;
+  }
+  .resultInfo {
+    gap: 0 8px;
+    font-size: 12px;
+    margin-bottom: 9px;
+  }
+  .resultInfo button {
+    gap: 3px;
+  }
+  .resultInfo svg {
+    width: 14px;
+    height: 14px;
+  }
+  #quickFilters .ico {
+    width: 14px;
+  }
+}
+@media (max-width: 375px) {
+  #quickFilters button {
+    gap: 3px;
+    font-size: 11px;
+  }
+  .resultInfo {
+    font-size: 11px;
+  }
+  #compare svg,
+  #estimateOrigin svg {
+    display: none;
+  }
 }
 .restaurant {
   position: relative;

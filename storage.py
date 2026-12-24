@@ -17,6 +17,18 @@ _initialized = set()
 @lru_cache(maxsize=1)
 def pool(url):
     from psycopg_pool import ConnectionPool
+    from psycopg.conninfo import conninfo_to_dict, make_conninfo
+
+    options = conninfo_to_dict(url)
+    host = options.get("host", "")
+    if not host.startswith("/") and host not in ("localhost", "127.0.0.1", "::1"):
+        if options.get("sslmode", "require") not in (
+            "require",
+            "verify-ca",
+            "verify-full",
+        ):
+            raise RuntimeError("Remote PostgreSQL requires TLS.")
+        url = make_conninfo(url, sslmode=options.get("sslmode", "require"))
 
     return ConnectionPool(
         url,

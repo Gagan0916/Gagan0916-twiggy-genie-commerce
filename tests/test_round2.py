@@ -232,6 +232,54 @@ class RoundTwo(unittest.TestCase):
             self.tool(u, "search_restaurants", query="biryani")["restaurants"]
         )
 
+    def test_search_budget_and_time_in_either_order(self):
+        user = self.user()
+
+        def search(query, **limits):
+            return self.tool(user, "search_dishes", query=query, **limits)["dishes"]
+
+        expected = search("dosa", max_price=299, max_eta=30)
+        self.assertEqual(len(expected), 3)
+        for query in (
+            "dosa within 30 minutes under ₹300",
+            "dosai under ₹300 within 30 mins",
+            "dosa in 30min and below Rs. 300",
+            "dosa within 30 min under 500 under 300",
+        ):
+            with self.subTest(query=query):
+                self.assertEqual(search(query), expected)
+                self.assertFalse(search(query, max_eta=19))
+                self.assertFalse(search(query, max_price=271))
+        self.assertFalse(search("dosa within 30 min under ₹200"))
+        self.assertFalse(search("dosa within 30 min under ₹30"))
+        self.assertFalse(search("dosa within 30 min under ₹272"))
+        self.assertEqual(search("dosa within 30 min up to ₹272"), expected)
+        self.assertEqual(
+            search("dosa less than 20 min up to ₹2,000"),
+            search("dosa", max_eta=19, max_price=2000),
+        )
+
+    def test_genie_keeps_price_independent_of_minutes(self):
+        for query in (
+            "Find dosa within 30 minutes under ₹300",
+            "Find dosa below Rs 300 in 30 mins",
+        ):
+            _, meta = self.speak(self.user(), query)
+            self.assertTrue(meta["picks"])
+            for d in meta["picks"]:
+                self.assertIn("Dosa", d["name"])
+                self.assertLess(d["price"], 300)
+                self.assertLessEqual(d["eta_minutes"], 30)
+        user = self.user()
+        reply, meta = self.speak(user, "Find dosa within 30 minutes under ₹200")
+        self.assertIn("alternatives", reply)
+        self.assertTrue(meta["picks"])
+        self.assertFalse(meta["approval"] or self.me(user)["cart"]["items"])
+        for d in meta["picks"]:
+            self.assertNotIn("Dosa", d["name"])
+            self.assertLess(d["price"], 200)
+            self.assertLessEqual(d["eta_minutes"], 30)
+
     def test_nearby_filters(self):
         u = self.user(city="Hyderabad")
         items = self.tool(

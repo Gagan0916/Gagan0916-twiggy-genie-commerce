@@ -4,7 +4,7 @@ The existing Vercel and Render projects both deploy main automatically. The curr
 
 ## Configuration
 
-The application reads the process environment. `.env.example` lists variable names and defaults. Set them in your shell or hosting secret manager. There is no automatic dotenv loader. Keep the connection URI, model key, and Stripe test secret entirely on the backend.
+The application reads the process environment. `.env.example` lists variable names and defaults. Set them in your shell or hosting secret manager. There is no automatic dotenv loader. Store database, email, model and payment secrets only on the backend. Never put them in Git, chat, Vercel frontend assets or a client request.
 
 Name | Purpose
 ---|---
@@ -16,15 +16,31 @@ PORT | Default 8081. Render provides this automatically
 CHECKOUT_MODE | Keep demo for competition. No payment credentials are needed
 OPENAI_API_KEY, MODEL, MODEL_URL | Optional server-side OpenAI-compatible structured tool planner. Leave the key empty for local mode. Use a trusted HTTPS host and confirm tool support
 MODEL_INPUT_USD_PER_MILLION, MODEL_OUTPUT_USD_PER_MILLION | Optional actual provider prices. Missing usage or prices produce null cost in provider mode
-PUBLIC_BASE_URL, STRIPE_SECRET_KEY | Only for separate stripe_test mode. Set the exact browser origin and a test-only key. Real payment capture is unsupported
+PUBLIC_BASE_URL | Exact HTTPS storefront origin with no path. Used for recovery links and Stripe returns
+RECOVERY_FROM, RESEND_API_KEY | Verified Resend sender address and a sending key. Both enable email recovery
+STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET | Matching server key and endpoint signing secret. Use sandbox credentials for testing
 
 ## Before changing storage
 
 1. Preserve the existing deployment and take a verified backup. SQLite on an ephemeral disk can disappear at restart. Export it while the service is available, before changing host settings. Use SQLite’s online backup API. Keep personal data, sessions, and database backups outside Git.
 2. Obtain an authorized managed PostgreSQL project and set DATABASE_URL on a staging backend. No managed infrastructure is created by these instructions. Use a separate database per environment. The schema owner needs migration rights.
 3. From the repository root run `python dataset.py` and `python seed.py`. The first DB connection also migrates automatically. SQL versions are recorded in migrations. A second seed updates only original menu rows. Never regenerate the official identifiers.
-4. For an existing SQLite installation, the in-place migration backfills SQL records from user state. A switch to a different managed server does **not** copy accounts automatically. For a data-bearing cutover, pause writes, back up again, and transfer the users table (id, email, password and state) into a fresh, access-controlled target with the legacy schema before running migration 001. Do this through a reviewed data migration, verify account counts and sampled order totals and require fresh logins. Do not copy active sessions or invitation keys. No cross-host data transfer was attempted here.
-5. With a disposable backend, check `/health`, run the two MCP clients, and confirm restart persistence before routing user traffic.
+4. Pause writes and settle pending checkouts. Run `python transfer.py /private/snapshot.sqlite` for a read-only integrity check. With the destination DATABASE_URL set, run `python transfer.py /private/snapshot.sqlite --apply` against a fresh database using a direct connection. The importer verifies a supported schema, refuses existing users and checks account, line-item, address, favourite and cart counts plus every order owner and total. Any discrepancy rolls back the import. The destination schema and catalogue are initialized separately. No source rows are changed.
+5. Log in again. Registered accounts retain password hashes, orders, cart contents and unexpired backup codes. Session credentials, group links, pending confirmations and email reset links are deliberately excluded. Anonymous sessions cannot be recovered after transfer. Offer guest users an account upgrade before the maintenance window.
+6. With a disposable backend, check `/health`, run the two MCP clients, and confirm restart persistence before routing user traffic. Run `python scripts/transfer_check.py` to rehearse a fresh PostgreSQL transfer and restart with synthetic data.
+
+## Account recovery
+
+Verify the sending domain with Resend. Configure PUBLIC_BASE_URL, RECOVERY_FROM and RESEND_API_KEY on the API. Disable link tracking for password mail. Verify the configured sender and test delivery with an authorized inbox before enabling customer access. The service returns the same public response for known and unknown addresses. Email sending runs after the response and delivery failures are logged without the address or link. Monitor the provider for bounces. If the service stops before delivery the user can request another link after one minute.
+
+The link uses a URL fragment that the storefront immediately clears. The server stores a digest of each credential. The newest email link lasts 15 minutes. A backup code lasts a year and creating a new one replaces its predecessor. Successful reset consumes both credentials, revokes login sessions and invalidates active approvals. Without a mail provider, an existing backup code is required. Do not grant access on the basis of a claimed email address.
+
+## Payment verification
+
+1. Use a separate Stripe sandbox with INR card payments enabled. Set CHECKOUT_MODE to `stripe_test`, PUBLIC_BASE_URL to the browser origin and STRIPE_SECRET_KEY to the matching test key. Configure a Stripe webhook on the backend at `/api/checkout/webhook` for `checkout.session.completed`, `checkout.session.async_payment_succeeded` and `checkout.session.expired`. Store the corresponding signing secret in STRIPE_WEBHOOK_SECRET. Use the unmodified request body. Production startup requires the signing secret for Stripe modes.
+2. Check small and above-budget approvals, cancellation and return, browser closure, repeated events, delays beyond five minutes and a changed basket. The server checks the Checkout Session with Stripe against the owner-bound reference, exact INR amount, mode, complete status and paid status. The order, receipt and consumed confirmation are committed together. The hosted payment form handles the card.
+3. Monitor `checkout_attempts` for `review` and old `pending` rows. Reconcile the stored session ID and amount in Stripe. A paid session arriving after an invalidated approval must never create an order. Contact the customer, refund any unmatched charge using Stripe's merchant dashboard and record the resolution in the merchant support system. A live order cannot be cancelled as a demo order.
+4. `stripe_live` requires APP_ENV=production, PostgreSQL, an HTTPS origin, a matching live server key and a webhook secret. It can charge real money. Leave it disabled on the simulator. Before real transactions, provide actual merchant fulfilment, accessible support, reconciliation and refund operations, then verify the authorized provider configuration in a separate release. Never switch environments with payments outstanding.
 
 ## Render
 

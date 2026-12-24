@@ -33,6 +33,12 @@ FastAPI authentication wraps the mounted SDK before routing. ContextVar identity
 - The optional OpenAI-compatible planner receives the user's utterance and a bounded search schema. It has no ordering, profile editing or approval capability. The local parser applies deterministic restrictions. Responses contain server catalogue entries. The trace allowlists numeric search limits, portion counts, diet and dish identifiers, then emits a compact result summary. Credentials, addresses and preview IDs stay out of traces. Chat transcripts themselves can include addresses. Use demo data.
 - The browser streams newline-delimited JSON through `/api/chat`. Tool events enter an async queue as registered calls finish. The local response streams in words. The model is a structured search planner, not a token generator. Recent conversation pairs (up to 20), choice IDs, cart limits and pending preview survive refresh. “No” invalidates a pending chat approval. The optional planner times out and falls back to local parsing.
 
+## Clarification and substitutions
+
+A meal time alone triggers one question before the optional planner runs. The account keeps the outstanding request for up to five minutes. A reply can supply the missing dish or identify one basket line for an edit. Cart or profile changes clear this state. A new question revokes the pending chat approval.
+
+A milder replacement keeps the number of portions and reuses the active restrictions. Genie can apply a compatible change directly within the same restaurant at the same or lower price. A price increase or a new kitchen requires selecting an option first. The shortlist holds the quoted prices and expires in five minutes. Selecting a stale price fails. The commerce tool rechecks eligibility, and the new preview needs fresh checkout approval.
+
 ## Distance and money
 
 Haversine distance uses a 6,371 km Earth radius. Travel minutes are the ceiling of distance times three, assuming 20 km/h. Each dish adds its original prep time. One restaurant per basket, parallel preparation and one trip give the maximum line ETA. Portion count does not multiply prep time. Address text is never geocoded. GPS or supplied lat/lng takes priority. Both coordinates must be available to replace the centre.

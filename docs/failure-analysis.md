@@ -1,16 +1,27 @@
-# Why the strict evaluation stops at 34
+# What happened on the six unfilled requests
 
-The supplied intents describe requests and expected constraints. The existing project evaluator requires the requested order to be previewed and verified for exact fulfilment. It does not award a completed order for an unaccepted substitute. Both runs use all 40 rows and the original identifiers. A safe follow-up can be correct conversational behavior while still missing that fulfilment target.
+The [strict run](evaluation.md) passed 34 of 40 requests, with no recorded constraint violations. The six misses involve unavailable menu items or a missing restaurant. Each stayed a miss when the customer chose a different dish or venue. The official catalogue, city boundaries, identifiers, sample prompts and success criteria are unchanged.
 
-Case | City and request | Verified catalogue condition | Safe response
+In the separate [follow-up run](evaluation-alternatives.md), a simulated customer selects the first offered alternative. The evaluator verifies that the cart was initially empty, the selected dish, venue, quantity and price match the displayed card, and the resulting preview contains the correct items and total. It then gives explicit approval, checks for a second prompt above the lower of the profile budget and ₹2,000, and compares the stored order to the preview. A follow-up order has its own verification flag. It cannot increase the original success count.
+
+Case | Request | Catalogue finding | Outcome in the follow-up simulation
 ---|---|---|---
-5 | Pune, ten paneer biryanis | Zero biryani dishes at open venues | Show related alternatives and ask. Test large-order approval independently with seven ₹343 portions
-6 | Bengaluru, Spice House 7 | No open restaurant by this name | Ask which other venue to check. Exercise real injected text separately with Chaat Point 23
-15 | Delhi, chicken biryani for two | Zero biryani dishes at open venues | Offer compatible options, without choosing for the user
-20 | Mumbai, vegetarian dessert within ₹150 without tree nuts | No eligible vegetarian dish in the Desserts cuisine | Ask for another dish or price range
-29 | Pune, chicken biryani for two | Zero biryani dishes at open venues | Ask before substituting another dish
-34 | Hyderabad, same dessert constraint | No eligible vegetarian dish in the Desserts cuisine | Ask for a different dish or price range
+5 | Pune, ten paneer biryanis | No biryani at open venues | Selected ten Kadai Paneer portions (D0412) for ₹2,280. The first approval created no order. A second approval completed checkout.
+6 | Bengaluru, Spice House 7 | No matching venue | Selected Chettinad Chicken (D0014) from Chaat Hub 1 for ₹343. The [guardrail test](../tests/test_guardrails.py) separately exercises a real untrusted description at Chaat Point 23.
+15 | Delhi, chicken biryani for two | No biryani at open venues | Selected two Chicken Kathi Rolls (D0516) for ₹184.
+20 | Mumbai, vegetarian dessert under ₹150 without tree nuts | No eligible dessert under the requested limit | No order. Genie asked whether to change the dish or price range.
+29 | Pune, chicken biryani for two | No biryani at open venues | Selected two Butter Chicken portions (D0416) for ₹572. The total exceeded the default budget, so Genie required a second approval.
+34 | Hyderabad, same dessert constraints | No eligible dessert under the requested limit | No order. The price and allergen limits stayed in effect.
 
-The relevant change was to match dish terms against dish names independently of restaurant names and prioritize substitutes sharing requested words. It prevents a dessert at Biryani Express from becoming a biryani hit. Before and after, none of these six cases fulfilled the exact request. The regression checks verify zero biryani dish hits in Bengaluru, a separate venue match, and valid vegetarian biryani matches in Hyderabad. No scores were added for alternatives. The target of 38 therefore remains unmet.
+The follow-up run verified four extra demo orders for 38 resolved conversations. This figure includes accepted changes to the request. The 38/40 strict target remains unmet. Ranking uses the current meal period in India, so the exact alternatives offered may vary.
 
-Inspect `baseline.json` and `evaluation.json` by ID. The budget metric checks stated maximum totals. Profile defaults and the ₹2,000 limit are additional approval thresholds. Approval checks compare the assistant preview, state after each response and the persisted demo order. Results describe this local evaluator, not the competition's hidden tasks.
+## Reproduce the checks
+
+Run both commands from the project root with the virtual environment active.
+
+```sh
+python evaluate.py --local
+python evaluate.py --local --accept-alternatives
+```
+
+Compare [strict traces](evaluation.json) and [follow-up traces](evaluation-alternatives.json) by case ID. The separate flag is available only on the isolated local simulator. The [baseline](baseline.json) retains the earlier measurements.

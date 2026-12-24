@@ -194,20 +194,60 @@ function nearWord(a, b) {
     b.slice(i + Number(b.length > a.length))
   );
 }
+// Keep the same clause and boundary rules as discovery.search_limits.
+// Capture the original constraints so choosing a suggestion keeps them intact.
+export function parseQuery(query) {
+  const limits = [],
+    traits = [];
+  let minutes = Infinity,
+    price = Infinity;
+  function cap(bound, value) {
+    return (
+      Number(value) - Number(["under", "below", "less than"].includes(bound))
+    );
+  }
+  const words = query
+    .toLowerCase()
+    .replace(/(\d),(?=\d{3}\b)/g, "$1")
+    .replace(/\bnon[ -]?veg(?:etarian)?\b/g, "nonveg")
+    .replace(
+      /\b(?:(under|below|up to|within|less than|in)\s*)?(\d+)\s*(?:minutes?|mins?)\b/g,
+      (clause, bound, value) => {
+        minutes = Math.min(minutes, cap(bound, value));
+        limits.push(clause);
+        return " ";
+      },
+    )
+    .replace(
+      /(?:\b(under|below|up to|within|less than|budget)\s*(?:₹|rs\.?|inr)?|₹|\b(?:rs\.?|inr))\s*(\d+)\b(?:\s*rupees?\b)?/g,
+      (clause, bound, value) => {
+        price = Math.min(price, cap(bound, value));
+        limits.push(clause);
+        return " ";
+      },
+    )
+    .replace(/\b(veg|vegetarian|nonveg|jain|eggetarian|spicy)\b/g, (term) => {
+      traits.push(term);
+      return " ";
+    })
+    .replace(/\b(food|friendly|in|meals?|dishes|and)\b/g, " ")
+    .replace(/[.,-]/g, " ")
+    .trim()
+    .replace(/\s+/g, " ");
+  return {
+    words,
+    traits,
+    limits: [...traits, ...limits].join(" "),
+    price,
+    minutes,
+  };
+}
 export function queryTest(query) {
-  let text = query.toLowerCase().replace(/non[ -]veg/g, "nonveg");
-  const cap = text.match(/(?:under|below|up to|within|less than)\s*₹?\s*(\d+)/);
-  const eta = text.match(/(\d+)\s*min/);
-  const tokens = text
-    .replace(/\d+\s*min(utes?)?/g, "")
-    .replace(/(?:under|below|up to|within|less than)\s*₹?\s*\d+/g, "")
-    .replace(/\b(food|friendly|in|meals?|dishes|under|within)\b/g, "")
-    .replaceAll("-", " ")
-    .split(/\s+/)
-    .filter(Boolean);
+  const { words, traits, price, minutes } = parseQuery(query);
+  const tokens = [...traits, ...words.split(" ").filter(Boolean)];
   return (d, r) =>
-    (!cap || eta?.[1] === cap[1] || d.price <= +cap[1]) &&
-    (!eta || d.eta_minutes <= +eta[1]) &&
+    d.price <= price &&
+    d.eta_minutes <= minutes &&
     tokens.every((t) => {
       if (t === "veg" || t === "vegetarian") return d.veg_type === "veg";
       if (t === "nonveg") return d.veg_type === "nonveg";

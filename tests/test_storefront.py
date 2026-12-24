@@ -192,3 +192,86 @@ class Storefront(unittest.TestCase):
         self.tool("add_to_cart", dish_id="D0001")
         self.checkout("verify", body, 409)
         self.assertFalse(self.state()["orders"])
+
+    def notification(self, session, valid=True):
+        import hmac, json, time
+
+        os.environ["STRIPE_WEBHOOK_SECRET"] = "whsec_fixture"
+        content = json.dumps(
+            {
+                "id": "evt_fixture",
+                "object": "event",
+                "type": "checkout.session.completed",
+                "livemode": False,
+                "data": {"object": {**session, "object": "checkout.session"}},
+            }
+        ).encode()
+        ts = str(int(time.time()))
+        signature = hmac.digest(
+            b"whsec_fixture", ts.encode() + b"." + content, "sha256"
+        ).hex()
+        return self.c.post(
+            "/api/checkout/webhook",
+            content=content,
+            headers={
+                "Stripe-Signature": "t="
+                + ts
+                + ",v1="
+                + (signature if valid else "invalid"),
+                "Content-Type": "application/json",
+            },
+        )
+
+    @patch("payments.httpx.request")
+    def test_signed_webhook_and_browser_return_share_one_order(self, request):
+        body, session = self.begin(request)
+        request.reset_mock()
+        self.assertEqual(self.notification(session, False).status_code, 400)
+        request.assert_not_called()
+        request.return_value = self.response(**{**session, "amount_total": 1})
+        self.assertEqual(self.notification(session).status_code, 409)
+        self.assertFalse(self.state()["orders"])
+        request.return_value = self.response(**session)
+        self.notification(session).raise_for_status()
+        oid = self.state()["orders"][0]["order_id"]
+        request.reset_mock()
+        self.notification(session).raise_for_status()
+        self.assertEqual(self.checkout("verify", body)["order_id"], oid)
+        request.assert_not_called()
+        self.assertEqual(len(self.state()["orders"]), 1)
+
+    @patch("payments.httpx.request")
+    def test_paid_expired_preview_requires_manual_review(self, request):
+        import time
+
+        body, session = self.begin(request)
+        request.return_value = self.response(**session)
+        with patch("commerce.time.time", return_value=time.time() + 301):
+            self.notification(session).raise_for_status()
+        self.checkout("verify", body, 409)
+        self.assertFalse(self.state()["orders"])
+        self.assertEqual(self.state()["payment_reviews"][0]["amount"], 68600)
+        self.guest = self.new_guest()
+        self.assertFalse(self.state()["payment_reviews"])
+
+    def test_live_settings_require_matching_secrets_and_storage(self):
+        import payments
+        from fastapi import HTTPException
+
+        with patch.dict(
+            os.environ,
+            APP_ENV="production",
+            CHECKOUT_MODE="stripe_live",
+            DATABASE_URL="postgresql://example.test/store",
+            STRIPE_WEBHOOK_SECRET="",
+        ):
+            with self.assertRaises(HTTPException):
+                payments.settings()
+            os.environ["STRIPE_SECRET_KEY"] = "sk_live_fixture"
+            with self.assertRaises(HTTPException):
+                payments.settings()
+            os.environ["STRIPE_WEBHOOK_SECRET"] = "whsec_fixture"
+            self.assertEqual(payments.settings()[1], "https://example.test")
+            os.environ["PUBLIC_BASE_URL"] = "http://localhost"
+            with self.assertRaises(HTTPException):
+                payments.settings()

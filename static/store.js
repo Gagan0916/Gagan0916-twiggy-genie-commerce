@@ -10,6 +10,7 @@ import {
   categories,
   results,
   queryTest,
+  parseQuery,
   chooseCover,
 } from "./catalog.js";
 const $ = (id) => document.getElementById(id);
@@ -141,7 +142,12 @@ function session(t) {
 }
 async function api(path, body, method) {
   const headers = { "Content-Type": "application/json" };
-  if (token) headers.Authorization = "Bearer " + token;
+  const publicRequest = [
+    "capabilities",
+    "recovery/request",
+    "recovery/reset",
+  ].includes(path);
+  if (token && !publicRequest) headers.Authorization = "Bearer " + token;
   if (path === "guest/resume") headers["X-Twiggy-Resume"] = "1";
   const r = await fetch("/api/" + path, {
     signal:
@@ -156,7 +162,7 @@ async function api(path, body, method) {
   });
   if (!r.ok) {
     let msg = (await r.json().catch(() => ({}))).detail;
-    if (r.status === 401 && path !== "login" && token) {
+    if (r.status === 401 && !publicRequest && path !== "login" && token) {
       session(null);
       store.removeItem("browse-as-guest");
       store.removeItem("remember-guest");
@@ -173,6 +179,18 @@ async function api(path, body, method) {
     );
   }
   return path === "chat" ? r : r.json();
+}
+let features = {};
+async function loadFeatures() {
+  try {
+    features = await api("capabilities");
+    $("paymentInfo").textContent =
+      features.checkout === "stripe_live"
+        ? "Stripe charges real money."
+        : "No real payment is collected.";
+  } catch {
+    // A slow or unavailable backend must not block the login screen.
+  }
 }
 const tool = (name, body = {}) => api("tools/" + name, body);
 async function ensureSession() {
@@ -280,6 +298,11 @@ function mealTime() {
   if (hour >= 16 && hour < 19) return { title: "Snack", icon: "coffee" };
   if (hour >= 19 && hour < 23) return { title: "Dinner", icon: "moon" };
   return { title: "Late-night", icon: "moon" };
+}
+function estimateOrigin() {
+  return me.profile.lat != null && me.profile.lng != null
+    ? "saved GPS"
+    : "city centre";
 }
 function renderHeader() {
   $("group").classList.toggle("active", !!me.group || !!sharedCode);
@@ -396,8 +419,9 @@ function product({ d, r }) {
  <div class="between productCost"><strong>${money(d.price)}</strong>${line ? stepper(line) : `<button class="add" data-act="add" data-id="${d.id}" aria-label="Add ${esc(d.name)}">ADD ${icon("plus")}</button>`}</div></div></article>`;
 }
 function matchingPlaces(query) {
-  const phrase = query.trim().toLowerCase();
-  return results(catalog, filters, "", me.saved).filter(
+  const { words: phrase, limits } = parseQuery(query);
+  if (!phrase) return [];
+  return results(catalog, filters, limits, me.saved).filter(
     (r) =>
       r.name.toLowerCase().includes(phrase) ||
       r.cuisine.toLowerCase().includes(phrase),
@@ -410,7 +434,7 @@ function shelves(query) {
   if (query && dishView) {
     const places = matchingPlaces(query);
     if (places.length)
-      names.innerHTML = `<h2>Restaurants & cuisines</h2><div class="quickFilters">${places.map((r) => `<button data-act="menu" data-id="${r.id}">${icon("store")}${esc(r.name)}</button>`).join("")}</div>`;
+      names.innerHTML = `<h2>Restaurant & cuisine matches</h2><div class="quickFilters">${places.map((r) => `<button data-act="menu" data-id="${r.id}">${icon("store")}${esc(r.name)} · ${esc(r.cuisine)}</button>`).join("")}</div>`;
     return;
   }
   if (query || filters.saved || filters.dish || dishView) return;
@@ -572,13 +596,21 @@ function render() {
   };
   const active = Object.keys(labels).filter((k) => !!labels[k]);
   const keys = active.filter((k) => f[k] !== shortcuts[k]);
+  const count = active.filter((k) => k !== "dish").length + Number(f.veg);
+  $("filterCount").hidden = !count;
+  $("filterCount").textContent = String(count);
+  $("filters").setAttribute(
+    "aria-label",
+    count ? "Filters, " + count + " active" : "Filters",
+  );
+  if (f.saved) {
+    labels.saved = "Saved only";
+    keys.unshift("saved");
+  }
   for (const b of $("quickFilters").querySelectorAll("[data-act=fastFilter]")) {
     b.setAttribute("aria-pressed", f[b.dataset.id] === shortcuts[b.dataset.id]);
   }
-  $("filters").setAttribute(
-    "aria-pressed",
-    active.some((k) => k !== "dish") || f.veg,
-  );
+  $("filters").setAttribute("aria-pressed", count > 0);
   $("sort").setAttribute("aria-pressed", f.sort !== "Recommended");
   one("#sort span").textContent = f.sort === "Recommended" ? "Sort by" : f.sort;
   $("applied").innerHTML =
@@ -593,8 +625,11 @@ function render() {
           "</button>",
       )
       .join("") +
-    (f.saved || query || active.length + Number(f.veg) > 1
-      ? '<button class="link" data-act="reset">Show all</button>'
+    (count || f.dish || f.sort !== "Recommended"
+      ? '<button class="link" data-act="clearFilters">Clear filters</button>'
+      : "") +
+    (query
+      ? '<button class="link" data-act="clearQuery">Clear search</button>'
       : "");
   if (loading) return;
   matches = results(catalog, filters, query, me.saved);
@@ -608,6 +643,22 @@ function render() {
   $("grid").classList.toggle("productGrid", dishView && !!matches.length);
   if (!query && !f.saved && !f.dish && !dishView)
     $("title").textContent = "Top restaurants in " + me.profile.city;
+  const total = dishView
+    ? matches.reduce((n, r) => n + r.matches.length, 0)
+    : matches.length;
+  const unit = dishView
+    ? total === 1
+      ? "dish"
+      : "dishes"
+    : total === 1
+      ? "restaurant"
+      : "restaurants";
+  $("resultCount").textContent = total + " " + unit;
+  $("estimateOrigin").innerHTML = icon("map-pin") + "From " + estimateOrigin();
+  $("estimateOrigin").setAttribute(
+    "aria-label",
+    "Delivery estimates from " + estimateOrigin() + ". Change location",
+  );
   $("compare").hidden = !matches.some((r) => !r.nameOnly);
   if (dishView) {
     if (!query && !f.dish)
@@ -642,14 +693,63 @@ function render() {
           "reset",
           "Explore restaurants",
         )
-      : empty(
-          "search",
-          "No matches here",
-          "Try a different dish or remove a filter. Your profile preferences always apply.",
-          catalog.length ? "reset" : "profile",
-          catalog.length ? "Clear filters" : "View preferences",
-        ));
+      : noResults(query));
   renderDock();
+}
+function noResults(query) {
+  const title = "No matches in " + me.profile.city;
+  if (!catalog.length)
+    return empty(
+      "search",
+      title,
+      "No open menus match your food preferences.",
+      "profile",
+      "View preferences",
+    );
+  const available = results(catalog, initialFilters(), query, me.saved);
+  if (available.length && query) {
+    const outsideSaved =
+      filters.saved && !available.some((r) => me.saved.includes(r.id));
+    return empty(
+      "search",
+      title,
+      outsideSaved
+        ? "Only restaurants outside your saved list have matching dishes."
+        : "Try removing the extra filters. We’ll keep your search and food preferences.",
+      outsideSaved ? "allPlaces" : "clearFilters",
+      outsideSaved ? "Search all restaurants" : "Clear filters",
+    );
+  }
+  if (!query)
+    return empty(
+      "search",
+      title,
+      "Try changing the filters. Your food preferences always apply.",
+      "clearFilters",
+      "Clear filters",
+    );
+  const { words, limits } = parseQuery(query);
+  const other = words
+    ? categories(results(catalog, filters, limits, me.saved)).slice(0, 4)
+    : [];
+  const explanation = matchingPlaces(query).length
+    ? "We found a restaurant by name or cuisine, but no dishes that fit your search."
+    : "No available dishes match this search.";
+  if (!other.length)
+    return empty(
+      "search",
+      title,
+      explanation + " Try changing the dish or your limits.",
+      "search",
+      "Edit search",
+    );
+  return `<div class="empty alternatives"><h3>${esc(title)}</h3><p>${esc(explanation)}</p>
+    <strong>Other dishes you can try</strong><div class="quickFilters">${other
+      .map(
+        ({ label }) =>
+          `<button data-act="recent" data-id="${esc([label, limits].join(" ").trim())}">${esc(label)}${icon("arrow-up-right")}</button>`,
+      )
+      .join("")}</div></div>`;
 }
 function restaurantCard(r, used, matched) {
   const total = r.matches.length;
@@ -663,7 +763,7 @@ function restaurantCard(r, used, matched) {
         <span class="startingPrice">Items from ${money(cheapest(r))}</span>
       </span>
       <span class="resttitle">${esc(displayName(r.name))}</span>
-      <span class="restStats">${rating(r.rating)}<span>·</span> ${eta(r)} min</span>
+      <span class="restStats">${rating(r.rating)}<span>·</span> From ${eta(r)} min</span>
       <span class="meta">${esc(r.cuisine)} · ${distance(r).toFixed(1)} km</span>
       ${details}
     </button>
@@ -769,6 +869,7 @@ function menuItems() {
   const priority =
     matchesNow && ($("query").value.trim() || filters.dish) && !menuQuery;
   const test = queryTest(menuQuery);
+  const withinLimits = queryTest(parseQuery($("query").value).limits);
   const list = r.matches
     .filter(
       (d) =>
@@ -778,11 +879,16 @@ function menuItems() {
         (!menuFilters.has("veg") || d.veg_type === "veg") &&
         (!menuFilters.has("mild") || d.spice_level <= 2) &&
         (!menuFilters.has("rated") || d.rating >= 4.5) &&
+        withinLimits(d, r) &&
         test(d, r),
     )
     .sort((a, b) => Number(rank.has(b.id)) - Number(rank.has(a.id)));
   $("menuCount").textContent =
     list.length + (list.length === 1 ? " dish" : " dishes");
+  $("menuETA").textContent = list.length
+    ? "From " + eta({ matches: list }) + " min · "
+    : "";
+  $("matchFirst").hidden = !priority || !list.some((d) => !rank.has(d.id));
   let rest = false;
   $("dishes").innerHTML =
     list
@@ -815,6 +921,7 @@ function menuItems() {
           "</b>" +
           rating(d.rating) +
           "</div>" +
+          `<p class="tiny etaDetail">${d.prep_minutes} min prep + ${d.travel_minutes} min travel</p>` +
           (d.allergens.length
             ? '<p class="tiny">Contains ' +
               d.allergens.map((a) => esc(allergens[a] || a)).join(", ") +
@@ -849,12 +956,7 @@ function showMenu(id) {
     );
   menuQuery = "";
   menuFilters.clear();
-  const selected = matches.find((v) => v.id === id);
-  const selection = selected || r;
-  const matchFirst =
-    selected &&
-    selected.matches.length < r.matches.length &&
-    ($("query").value.trim() || filters.dish);
+  const { limits } = parseQuery($("query").value);
   const options = [
     [
       "veg",
@@ -872,7 +974,8 @@ function showMenu(id) {
     esc(displayName(r.name)),
     `<div class="storeSummary">
       <div><div class="menuFacts">${rating(r.rating)} ${esc(r.cuisine)}</div>
-        <p>${icon("motorbike")}From ${eta(selection)} min · ${distance(r).toFixed(1)} km</p>
+        <p>${icon("motorbike")}<span><span id="menuETA"></span>${distance(r).toFixed(1)} km</span></p>
+        <small>Estimates use straight-line distance from ${estimateOrigin()}.</small>
       </div>
       <button class="round" aria-label="Save ${esc(r.name)}" data-act="favorite" data-id="${r.id}" aria-pressed="${me.saved.includes(r.id)}">${icon("heart")}</button>
     </div>
@@ -888,7 +991,8 @@ function showMenu(id) {
         <span id="menuCount" role="status"></span>
       </div>
     </div>
-    ${matchFirst ? "<small>Matching dishes appear first</small>" : ""}
+    <small id="matchFirst" hidden>Matching dishes appear first</small>
+    ${limits ? `<p class="tiny">Search limits apply · ${esc(limits)}</p>` : ""}
     <div id="dishes"></div><p class="tiny">Photos are illustrative. Menu labels cannot verify allergen cross-contact.</p>`,
     '<div id="menuCart"></div>',
     id,
@@ -988,13 +1092,22 @@ function summary(c) {
     money(c.total) +
     '</strong></div><p class="tiny">Estimated delivery · ' +
     c.eta_minutes +
-    " min</p></div>"
+    " min · From " +
+    estimateOrigin() +
+    "</p></div>"
   );
 }
-const disclaimer =
-  '<div class="note">' +
-  icon("info") +
-  "<span>Simulated delivery. No payment or real dispatch. Allergen filters use menu labels only.</span></div>";
+function disclaimer() {
+  return (
+    '<div class="note">' +
+    icon("info") +
+    "<span>Simulated delivery. " +
+    (me.checkout === "stripe_live"
+      ? "Stripe will charge real money. "
+      : "No real payment. ") +
+    "Allergen filters use menu labels only.</span></div>"
+  );
+}
 function showCart() {
   const c = me.cart;
   if (!c.items.length)
@@ -1042,7 +1155,7 @@ function showCart() {
       icon("pencil") +
       "</button>" +
       summary(c) +
-      disclaimer,
+      disclaimer(),
     primary(
       "preview",
       (me.guest ? "Review as guest " : "Review order ") + icon("arrow-right"),
@@ -1073,14 +1186,17 @@ async function review() {
 function showReview(second) {
   const c = cartPreview;
   const test = c.checkout === "stripe_test";
+  const live = c.checkout === "stripe_live";
   const label =
     c.requires_extra_confirmation && !second
       ? "Approve total"
-      : test
-        ? "Continue to Stripe test"
-        : second
-          ? "Confirm again"
-          : "Place demo order";
+      : live
+        ? "Pay with Stripe"
+        : test
+          ? "Continue to Stripe test"
+          : second
+            ? "Confirm again"
+            : "Place demo order";
   panel(
     "review",
     second ? "Confirm the total" : "Review order",
@@ -1108,7 +1224,9 @@ function showReview(second) {
         : "") +
       (test
         ? '<p class="note">Stripe test mode · Use test details only. No real charge or delivery. Complete within five minutes.</p>'
-        : disclaimer),
+        : live
+          ? '<p class="warning">Real payment · You will be charged on Stripe. Delivery is still simulated. Pay within five minutes. Contact the merchant for refunds.</p>'
+          : disclaimer()),
     primary(second ? "approve" : "place", label + " · " + money(c.total)),
     "",
     "cart",
@@ -1121,7 +1239,7 @@ async function place(second) {
       confirmation_id: cartPreview.confirmation_id,
       extra_confirmed: second,
     });
-    if (o.approved && o.checkout === "stripe_test")
+    if (o.approved && ["stripe_test", "stripe_live"].includes(o.checkout))
       return openCheckout(o.confirmation_id);
     if (!o.order_id) return showReview(true);
     cartPreview = null;
@@ -1145,7 +1263,7 @@ async function openCheckout(id) {
     if (sessionStorage.getItem("twiggy-session") !== token) throw Error();
     sessionStorage.setItem("checkout-id", id);
   } catch {
-    throw Error("Allow tab storage before starting test checkout.");
+    throw Error("Allow tab storage before starting checkout.");
   }
   const { url } = await api("checkout/start", { confirmation_id: id });
   if (new URL(url).origin !== "https://checkout.stripe.com")
@@ -1157,7 +1275,7 @@ async function verifyCheckout() {
   if (!id) return showCart();
   panel(
     "verification",
-    "Checking test payment",
+    "Checking payment",
     '<p role="status">Checking your approved total with Stripe…</p>',
   );
   try {
@@ -1222,9 +1340,11 @@ function showOrders() {
         o.order_id.slice(-8) +
         "</small>" +
         `<p class="tiny">${esc(o.restaurant_name)} · Estimated ${o.eta_minutes} min</p>` +
-        (o.payment_status === "test_verified"
-          ? '<p class="verified">Stripe test payment verified</p>'
-          : '<p class="tiny">Demo order · No charge</p>') +
+        (o.payment_status === "paid_verified"
+          ? '<p class="verified">Stripe payment verified</p>'
+          : o.payment_status === "test_verified"
+            ? '<p class="verified">Stripe test payment verified</p>'
+            : '<p class="tiny">Demo order · No charge</p>') +
         timeline +
         '<div class="cartline">' +
         photo(o.items[0]) +
@@ -1234,17 +1354,19 @@ function showOrders() {
         '<div class="tiny">' +
         esc(o.address) +
         "</div>" +
-        (["PLACED", "ACCEPTED"].includes(o.status)
-          ? '<button class="link" data-act="cancel" data-id="' +
-            o.order_id +
-            '">Cancel order</button>'
-          : !active
-            ? '<button class="link" data-act="reorder" data-id="' +
+        (o.payment_status === "paid_verified" && active
+          ? '<p class="tiny">Contact the merchant for cancellations and refunds.</p>'
+          : ["PLACED", "ACCEPTED"].includes(o.status)
+            ? '<button class="link" data-act="cancel" data-id="' +
               o.order_id +
-              '">' +
-              icon("rotate-ccw") +
-              "Order again</button>"
-            : "") +
+              '">Cancel order</button>'
+            : !active
+              ? '<button class="link" data-act="reorder" data-id="' +
+                o.order_id +
+                '">' +
+                icon("rotate-ccw") +
+                "Order again</button>"
+              : "") +
         "</article>"
       );
     })
@@ -1252,16 +1374,22 @@ function showOrders() {
   panel(
     "orders",
     "My orders",
-    list
-      ? '<p class="tiny">Delivery is simulated. Status changes every minute.</p>' +
+    (me.payment_reviews || [])
+      .map(
+        (r) =>
+          `<p class="warning">Payment of ${money(r.amount / 100)} needs review. Do not pay again. Contact the merchant with reference ${esc(r.reference)}.</p>`,
+      )
+      .join("") +
+      (list || me.payment_reviews?.length
+        ? '<p class="tiny">Delivery is simulated. Status changes every minute.</p>' +
           list
-      : empty(
-          "receipt-text",
-          "No orders yet",
-          "Your orders and delivery updates will appear here.",
-          "browse",
-          "Explore menus",
-        ),
+        : empty(
+            "receipt-text",
+            "No orders yet",
+            "Your orders and delivery updates will appear here.",
+            "browse",
+            "Explore menus",
+          )),
   );
 }
 function watchOrders() {
@@ -1354,6 +1482,8 @@ const hasDestination = () =>
   ["#checkout-return", "#checkout-cancel"].includes(location.hash);
 
 async function launch() {
+  loadFeatures();
+  if (openResetLink()) return;
   const firstVisit =
     !token && location.hash === "#login" && !store.getItem("browse-as-guest");
   // Keep the splash for the login link. A slow guest lookup should show
@@ -1429,11 +1559,14 @@ function showAuth(register = false) {
   $("skipIntro").hidden = true;
   $("entryFallback").hidden = true;
   one(".entryContent").inert = false;
+  $("forgot").hidden = register;
   $("entryTitle").textContent = register ? "Join Twiggy!" : "Welcome back!";
   $("entryHint").textContent = register
-    ? token
-      ? "Keep your guest orders, favourites and cart."
-      : "Create an account to save your favourites."
+    ? features.persistent
+      ? "Save your orders and favourites. Use a unique password."
+      : token
+        ? "Keep your guest cart and orders. Demo accounts may reset."
+        : "Use sample details and a unique password. Demo accounts may reset."
     : "Log in to your Twiggy account.";
   $("switchHint").textContent = register
     ? "Already have an account?"
@@ -1548,6 +1681,122 @@ authForm.onsubmit = (event) => {
   });
 };
 
+function openResetLink() {
+  if (!location.hash.startsWith("#reset=")) return false;
+  const secret = location.hash.slice(7);
+  history.replaceState(null, "", location.pathname + "#login");
+  showAuth();
+  recoveryForm("link", secret);
+  return true;
+}
+window.addEventListener("hashchange", openResetLink);
+
+function recoveryForm(mode, secret) {
+  const email = mode === "email",
+    backup = mode === "backup",
+    code = mode === "code";
+  const title = backup
+    ? "Account recovery"
+    : email
+      ? "Forgot password?"
+      : "Reset password";
+  const hint = backup
+    ? "Create a single-use backup code in case you lose access to your email. A new code replaces the old one."
+    : email
+      ? "Enter your account email for a one-time reset link."
+      : code
+        ? "Enter the backup code you saved from Account recovery."
+        : "Choose a new password for your Twiggy account.";
+  const passwordField = (id, label, current = false) =>
+    `<label>${label}<input id="${id}" type="password" autocomplete="${current ? "current-password" : "new-password"}" required minlength="10" maxlength="200" placeholder="At least 10 characters"></label>`;
+  panel(
+    "recovery",
+    title,
+    `<form id="recoveryForm" class="form">
+    <p class="muted">${hint}</p>
+    ${email ? `<label>Email address<input id="recoveryEmail" autocomplete="email" type="email" required maxlength="180" value="${esc($("entryEmail").value)}"></label>` : ""}
+    ${code ? '<label>Recovery code<input id="recoveryCode" type="password" autocomplete="off" required minlength="32" maxlength="96"></label>' : ""}
+    ${email ? "" : passwordField("newSecret", backup ? "Current password" : "New password", backup)}
+    ${email || backup ? "" : passwordField("confirmSecret", "Confirm new password")}
+    <p id="recoveryError" role="alert" class="warning" hidden></p>
+    <button class="primary" type="submit">${email ? "Send reset link" : backup ? "Create backup code" : "Update password"}</button>
+    ${email ? '<button class="link" type="button" data-act="useCode">Use a backup code</button>' : ""}
+    ${code && features.email_recovery === false ? "<small>Email recovery is unavailable on this server. A backup code must be created while signed in.</small>" : ""}
+    </form>`,
+  );
+  const form = $("recoveryForm");
+  form.querySelector("input").focus();
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    exclusive(async () => {
+      const error = $("recoveryError");
+      error.hidden = true;
+      const submit = form.querySelector('[type="submit"]');
+      submit.disabled = true;
+      try {
+        const password = $("newSecret")?.value;
+        if (email) {
+          const result = await api("recovery/request", {
+            email: $("recoveryEmail").value,
+          });
+          if (form.isConnected)
+            panel(
+              "recovery",
+              "Check your inbox",
+              `<p role="status">${esc(result.message)}</p><button class="setting" data-act="useCode">Use a backup code</button>`,
+              primary("close", "Back to sign in"),
+            );
+        } else if (backup) {
+          const result = await api("recovery/backup", { password });
+          if (form.isConnected) {
+            panel(
+              "recovery",
+              "Save your code",
+              `<p>Store this code privately in your password manager. You can use it once within a year. It won’t be shown again.</p><code id="backupValue">${esc(result.code)}</code><button class="link" id="copyBackup">Copy code</button>`,
+              primary("close", "Done"),
+            );
+            $("copyBackup").onclick = async (e) => {
+              const button = e.currentTarget;
+              try {
+                await navigator.clipboard.writeText(result.code);
+                button.textContent = "Copied";
+              } catch {
+                $("backupValue") &&
+                  notify("Select the code to copy it manually.");
+              }
+            };
+          }
+        } else {
+          if (password !== $("confirmSecret").value)
+            throw Error("Passwords don’t match.");
+          const result = await api("recovery/reset", {
+            token: secret || $("recoveryCode").value.trim(),
+            password,
+          });
+          session(null);
+          events?.abort();
+          for (const key of [
+            "browse-as-guest",
+            "remember-guest",
+            "checkout-id",
+          ])
+            store.removeItem(key);
+          me = blank();
+          showAuth();
+          $("entryHint").textContent = result.message;
+          $("entryEmail").focus();
+        }
+      } catch (err) {
+        error.textContent = err.message;
+        error.hidden = false;
+      } finally {
+        submit.disabled = false;
+        if (!form.isConnected) form.reset();
+      }
+    });
+  };
+}
+
 function guestAccount() {
   panel(
     "guestAccount",
@@ -1598,6 +1847,7 @@ function account() {
       " budget</p>" +
       [
         ["orders", "receipt-text", "My orders"],
+        ["backupCode", "shield-check", "Account recovery"],
         ["saved", "heart", "Saved restaurants"],
         ["profile", "sliders-horizontal", "Food preferences"],
         ["memory", "sparkles", "Genie memory"],
@@ -1691,11 +1941,20 @@ async function editProfile(back = "", locationOnly = false) {
       const a = me.addresses[$("book").value];
       $("forgetAddress").hidden = !a;
       if (!a) return;
-      fields.city.value = a.city;
+      // A previous city search may have removed this city from the select.
+      $("cityFilter").value = "";
+      fields.city.innerHTML = options(
+        Object.fromEntries(cities.map((v) => [v, v])),
+        a.city,
+      );
       changeCity();
       for (const key of ["address", "locality", "pin"])
         fields[key].value = a[key] || "";
       coords = { lat: a.lat, lng: a.lng };
+      $("locate").textContent =
+        a.lat == null
+          ? "Use GPS for delivery estimates"
+          : "Update GPS location";
       $("gpsStatus").textContent =
         a.lat == null
           ? "Estimates use the city centre."
@@ -1882,6 +2141,12 @@ function showFilters() {
     "filters",
     "Filters",
     '<div class="form">' +
+      (["veg", "jain"].includes(me.profile.diet)
+        ? `<small>${esc(diets[me.profile.diet])} preferences apply to every result.</small>`
+        : group("veg", "Food preference", [
+            [false, "All eligible dishes"],
+            [true, "Veg only"],
+          ])) +
       group("price", "Price per dish", [
         [0, "Any price"],
         [150, "Up to ₹150"],
@@ -1894,7 +2159,7 @@ function showFilters() {
         [30, "Within 30 min"],
         [45, "Within 45 min"],
       ]) +
-      group("near", "Distance", [
+      group("near", "Distance from " + estimateOrigin(), [
         [0, "Any distance"],
         [3, "Within 3 km"],
         [5, "Within 5 km"],
@@ -1984,6 +2249,21 @@ function showChat() {
   };
   drawChat();
 }
+function swapDetails(d) {
+  if (!d.swap) return "";
+  const delta = d.swap.price_change;
+  const cost = delta
+    ? money(Math.abs(delta)) + (delta > 0 ? " more" : " less")
+    : "Same price";
+  return (
+    '<small class="swapDetails">' +
+    (d.swap.restaurant_change ? "New restaurant · " : "") +
+    esc(cost) +
+    " · Spice " +
+    esc(d.spice_level) +
+    "/5</small>"
+  );
+}
 function picksMarkup(message, active) {
   if (!message.picks?.length) return "";
   return (
@@ -2012,8 +2292,10 @@ function picksMarkup(message, active) {
           d.eta_minutes +
           " min · " +
           esc({ veg: "Veg", egg: "Egg", nonveg: "Non-veg" }[d.veg_type]) +
-          "</span></span>" +
-          icon("plus") +
+          "</span>" +
+          swapDetails(d) +
+          "</span>" +
+          icon(d.swap ? "arrow-right" : "plus") +
           "</button>",
       )
       .join("") +
@@ -2044,7 +2326,7 @@ function checkMarkup(m) {
 function drawChat() {
   if (current !== "chat") return;
   $("liveCart").innerHTML =
-    `<h2>My cart</h2>${me.cart.items.length ? `<p>${esc(me.cart.restaurant_name)}</p>${lines(me.cart.items)}${summary(me.cart)}${primary("cart", "Review cart")}` : '<p class="muted">Food you add appears here.</p>'}<p class="tiny">Simulated checkout. Menu labels cannot rule out kitchen cross-contact.</p>`;
+    `<h2>My cart</h2>${me.cart.items.length ? `<p>${esc(me.cart.restaurant_name)}</p>${lines(me.cart.items)}${summary(me.cart)}${primary("cart", "Review cart")}` : '<p class="muted">Food you add appears here.</p>'}<p class="tiny">Delivery is simulated. Menu labels cannot rule out kitchen cross-contact.</p>`;
   const log = $("messages");
   const opened = new Set(
     [...log.querySelectorAll("details[open]")].map((d) => d.dataset.step),
@@ -2610,6 +2892,12 @@ async function handle(act, id, b) {
         return showCart();
       }
       return;
+    case "recover":
+      return recoveryForm(features.email_recovery === false ? "code" : "email");
+    case "backupCode":
+      return recoveryForm("backup");
+    case "useCode":
+      return recoveryForm("code");
     case "memory":
       return memoryPanel();
     case "forget":
@@ -2634,10 +2922,18 @@ async function handle(act, id, b) {
       focusSearch();
       return;
     case "openPlace":
-      $("query").value = displayName(findRestaurant(id).name);
+      $("query").value = [
+        displayName(findRestaurant(id).name),
+        parseQuery($("query").value).limits,
+      ]
+        .join(" ")
+        .trim();
       rememberSearch();
       searchNow();
       return showMenu(id);
+    case "clearRecent":
+      store.removeItem("recent-" + (me.user_id || "guest"));
+      return focusSearch();
     case "recent":
       $("query").value = id;
       searchNow();
@@ -2734,6 +3030,12 @@ async function handle(act, id, b) {
     case "drop":
       filters[id] = initialFilters()[id];
       return render();
+    case "clearQuery":
+      $("query").value = "";
+      return searchNow();
+    case "allPlaces":
+      filters = initialFilters();
+      return render();
     case "reset":
       return reset();
     case "sort":
@@ -2746,7 +3048,8 @@ async function handle(act, id, b) {
       return showFilters();
     case "option": {
       const k = b.dataset.key;
-      draftOptions[k] = k === "cuisine" ? id : Number(id);
+      draftOptions[k] =
+        k === "cuisine" ? id : k === "veg" ? id === "true" : Number(id);
       b.parentElement
         .querySelectorAll("button")
         .forEach((v) => v.setAttribute("aria-pressed", v === b));
@@ -2887,6 +3190,7 @@ $("panel").addEventListener("click", (e) => {
 });
 $("panel").onclose = () => {
   if (!$("panel").open) {
+    if (current === "recovery") $("panelBody").replaceChildren();
     if (!loading) render();
     current = "";
     currentId = "";
@@ -2924,6 +3228,7 @@ function hints() {
   const places = q ? matchingPlaces(q).slice(0, 2) : [];
   if (q) {
     for (const r of matches) {
+      if (r.nameOnly) continue;
       for (const d of r.matches) {
         food.add(baseName(d.name));
         if (food.size === 4) break;
@@ -2932,19 +3237,25 @@ function hints() {
     }
   }
   const names = q ? [...food] : recentSearches();
+  const { limits } = parseQuery(q);
   box.innerHTML =
+    names
+      .map(
+        (n) =>
+          `<button data-act="recent" data-id="${esc([n, limits].join(" ").trim())}">${q ? '<span class="thumb">' + shot(n) + "</span>" : icon("clock")}<span>${esc(n)}</span>${icon("arrow-up-right")}</button>`,
+      )
+      .join("") +
     places
       .map(
         (r) =>
           `<button data-act="openPlace" data-id="${r.id}">${icon("store")}<span>${esc(r.name)}<small>${esc(r.cuisine)} · From ${eta(r)} min</small></span>${icon("arrow-up-right")}</button>`,
       )
-      .join("") +
-    names
-      .map(
-        (n) =>
-          `<button data-act="recent" data-id="${esc(n)}">${q ? '<span class="thumb">' + shot(n) + "</span>" : icon("clock")}<span>${esc(n)}</span>${icon("arrow-up-right")}</button>`,
-      )
       .join("");
+  if (!q && names.length)
+    box.insertAdjacentHTML(
+      "beforeend",
+      '<button class="link" data-act="clearRecent">Clear recent searches</button>',
+    );
   box.hidden = !box.childElementCount;
 }
 function searchNow() {

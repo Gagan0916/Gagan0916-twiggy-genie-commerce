@@ -5,3 +5,5 @@ pydantic==2.13.4
 uvicorn==0.52.1
 psycopg[binary]==3.3.11
 psycopg-pool==3.3.4
+
+stripe==14.4.2

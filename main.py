@@ -1,7 +1,7 @@
-import os, asyncio, json, time, secrets, hashlib, re
+import os, asyncio, json, time, secrets
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse, JSONResponse
-from pydantic import BaseModel, Field, validate_call, field_validator
+from pydantic import BaseModel, Field, validate_call
 from commerce import (
     remember_address,
     CITIES,
@@ -16,7 +16,15 @@ from commerce import (
 )
 from storage import project
 from genie import Genie, usual_order
-from payments import router as payments_router
+from payments import router as payments_router, settings as checkout_settings
+from recovery import (
+    router as recovery_router,
+    AccountEmail,
+    Password,
+    hashed,
+    mail_ready,
+)
+from contextlib import asynccontextmanager
 from groups import router, active_group
 from commerce import read_state, cart, browse, status, restaurants, centers
 from fastapi.staticfiles import StaticFiles
@@ -29,7 +37,21 @@ from weakref import WeakValueDictionary
 requests_by_ip = Counter()
 window = 0
 remote = mcp.streamable_http_app()
-app = FastAPI(lifespan=remote.router.lifespan_context)
+
+
+@asynccontextmanager
+async def lifespan(application):
+    if os.getenv("APP_ENV") == "production":
+        # Establish storage and run migrations before accepting production traffic.
+        await asyncio.to_thread(health)
+    if os.getenv("CHECKOUT_MODE", "demo") != "demo":
+        checkout_settings()
+    async with remote.router.lifespan_context(application):
+        yield
+
+
+app = FastAPI(lifespan=lifespan)
+app.include_router(recovery_router)
 app.include_router(router)
 app.include_router(payments_router)
 app.mount("/static", StaticFiles(directory="static"), name="static")
@@ -80,18 +102,28 @@ async def auth(req: Request, next_call):
         "/api/register",
         "/api/chat",
         "/api/groups/visit",
+        "/api/recovery/request",
+        "/api/recovery/reset",
+        "/api/recovery/backup",
         "/api/checkout/start",
         "/api/checkout/verify",
     ]:
         key = (req.client.host if req.client else "unknown", req.url.path)
         requests_by_ip[key] += 1
         if requests_by_ip[key] > (
-            15 if req.url.path in ["/api/login", "/api/signup"] else 90
+            15
+            if req.url.path in ["/api/login", "/api/signup"]
+            or req.url.path.startswith("/api/recovery/")
+            else 90
         ):
             return JSONResponse(
                 {"detail": "Too many requests. Retry in one minute."}, 429
             )
     if not req.url.path.startswith("/static/") and req.url.path not in [
+        "/api/recovery/request",
+        "/api/recovery/reset",
+        "/api/checkout/webhook",
+        "/api/capabilities",
         "/api/catalog",
         "/api/cities",
         "/api/guest/resume",
@@ -144,25 +176,21 @@ def health():
     return {"ok": True}
 
 
-class Login(BaseModel):
-    email: str = Field(min_length=3, max_length=180)
-    password: str = Field(min_length=10, max_length=200)
+@app.get("/api/capabilities")
+def capabilities():
+    return {
+        "email_recovery": mail_ready(),
+        "checkout": os.getenv("CHECKOUT_MODE", "demo"),
+        "persistent": bool(os.getenv("DATABASE_URL")),
+    }
 
-    @field_validator("email")
-    @classmethod
-    def normalize_email(cls, email):
-        email = email.strip().lower()
-        if not re.fullmatch(r"[^@\s]+@[^@\s]+[.][^@\s]+", email):
-            raise ValueError("Enter a valid email address.")
-        return email
+
+class Login(AccountEmail, Password):
+    pass
 
 
 class Signup(Login):
     profile: Profile
-
-
-def hashed(uid, pw):
-    return hashlib.scrypt(pw.encode(), salt=uid.encode(), n=16384, r=8, p=1).hex()
 
 
 def issue(c, uid):
@@ -308,6 +336,10 @@ def me():
             dict(**order.model_dump(), created=state["orders"][oid]["created"])
         )
     with db() as c:
+        reviews = c.execute(
+            "SELECT amount,reference FROM checkout_attempts WHERE owner=? AND state='review' ORDER BY updated DESC",
+            (identity.get(),),
+        ).fetchall()
         email = c.execute(
             "SELECT email FROM users WHERE id=?", (identity.get(),)
         ).fetchone()[0]
@@ -336,6 +368,8 @@ def me():
                 median([o["total"] for o in remembered]) if remembered else None
             ),
         ),
+        checkout=os.getenv("CHECKOUT_MODE", "demo"),
+        payment_reviews=[dict(amount=n, reference=ref[:12]) for n, ref in reviews],
         user_id=identity.get(),
         email=email,
         addresses=state.get("addresses", []),
@@ -396,8 +430,11 @@ def token(profile: Profile):
 @app.post("/api/login")
 def login(user: Login, response: Response):
     with db() as c:
+        c.execute("BEGIN IMMEDIATE")
         row = c.execute(
-            "SELECT id,password FROM users WHERE email=?", (user.email.lower(),)
+            "SELECT id,password FROM users WHERE email=?"
+            + (" FOR UPDATE" if c.postgres else ""),
+            (user.email,),
         ).fetchone()
         if not row or not secrets.compare_digest(row[1], hashed(row[0], user.password)):
             raise HTTPException(401, "Invalid login")
@@ -470,7 +507,7 @@ def forget_memory():
     def forget(s):
         s["memory_since"] = time.time()
         s["profile"].update(spice=None, meal_preference="")
-        for key in ("conversation", "options", "pending", "preview"):
+        for key in ("conversation", "options", "pending", "preview", "clarification"):
             s.pop(key, None)
 
     run(forget)
@@ -545,6 +582,7 @@ async def chat(msg: Message):
         yield json.dumps(
             {
                 "picks": g.cards,
+                "alternatives": g.alternatives,
                 "checks": g.checks,
                 "approval": g.requires_approval,
                 "second": g.second,

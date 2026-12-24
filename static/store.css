@@ -1133,6 +1133,12 @@ dialog #notice {
 .pickOption small {
   display: block;
 }
+.pickOption .swapDetails {
+  color: var(--dark);
+  font-weight: 650;
+  line-height: 1.4;
+  margin-top: 4px;
+}
 .pickOption svg {
   margin-left: auto;
   color: var(--dark);

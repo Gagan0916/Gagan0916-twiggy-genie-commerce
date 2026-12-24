@@ -1,4 +1,4 @@
-"""Check all eight tools against a running Twiggy server with the official MCP client."""
+"""Check discovery and ordering against a demo server with the official MCP client."""
 
 import asyncio
 import sys
@@ -41,6 +41,15 @@ async def verify(session):
         if result.isError:
             raise RuntimeError(f"{name} rejected the request")
         return result.structuredContent
+
+    timed = await call("search_dishes", query="dosa within 30 minutes under ₹300")
+    priced = await call("search_dishes", query="dosa under ₹300 within 30 mins")
+    assert timed["dishes"] and timed["dishes"] == priced["dishes"]
+    assert all(d["price"] < 300 and d["eta_minutes"] <= 30 for d in timed["dishes"])
+    assert not (await call("search_dishes", query="dosa within 30 min under ₹200"))[
+        "dishes"
+    ]
+    print("Combined price and delivery limits passed in both search orders.")
 
     results = await call("search_restaurants", query="Mysore Masala Dosa", veg=True)
     restaurant = results["restaurants"][0]

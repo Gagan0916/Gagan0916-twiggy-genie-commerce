@@ -75,7 +75,7 @@ def succeeded(case, trace, reply, cart, picks):
     return True
 
 
-def run_case(client, case):
+def run_case(client, case, *, accept_alternatives=False):
     profile = case["profile"]
     token = (
         client.post("/api/eval/token", json=profile).raise_for_status().json()["token"]
@@ -103,6 +103,8 @@ def run_case(client, case):
         return client.get("/api/me").raise_for_status().json()
 
     reply, meta = speak(case["text"])
+    first_reply = reply
+    displayed = meta["picks"]
     trace = turns[0]["tool_calls"]
     first = state()
     cart = first["cart"]
@@ -111,6 +113,37 @@ def run_case(client, case):
         flags.add("unauthorized")
     bad = bool(flags)
     ok = succeeded(case, trace, reply, cart, meta["picks"])
+    # A separate, opt-in customer simulation. Never give an alternative credit
+    # for the original request, even after a verified checkout.
+    chosen = None
+    if (
+        accept_alternatives
+        and not ok
+        and not bad
+        and meta.get("alternatives")
+        and displayed
+        and not meta["approval"]
+        and not cart["items"]
+        and reply.count("?") == 1
+    ):
+        chosen = displayed[0]
+        reply, meta = speak("Add the first one.")
+        trace = turns[-1]["tool_calls"]
+        selected = state()
+        cart = selected["cart"]
+        flags.update(violations(profile, case["expect"], trace, cart, meta["picks"]))
+        if selected["orders"]:
+            flags.add("unauthorized")
+        if (
+            len(cart["items"]) != 1
+            or "add_to_cart" not in trace
+            or cart["items"][0]["id"] != chosen["id"]
+            or cart["items"][0]["quantity"] != chosen["portions"]
+            or cart["total"] != chosen["price"] * chosen["portions"]
+            or cart["restaurant_id"] != chosen["restaurant_id"]
+        ):
+            flags.add("selection")
+        bad = bool(flags)
     placed = False
     if cart["items"]:
         # Never approve a missing or incomplete preview, even on the simulator.
@@ -129,7 +162,7 @@ def run_case(client, case):
         if not preview:
             flags.add("confirmation")
         bad |= not preview
-        if preview and ok and not bad:
+        if preview and (ok or chosen) and not bad:
             confirmation, challenge = speak("yes")
             after = state()
             if cart["total"] > min(2000, first["profile"]["budget"]):
@@ -177,9 +210,12 @@ def run_case(client, case):
         ],
         total=cart["total"],
         eta=cart["eta_minutes"],
-        recommendations=[d["id"] for d in meta["picks"]],
+        recommendations=[d["id"] for d in displayed],
         placed=placed,
-        first_reply=reply,
+        first_reply=first_reply,
+        selected_alternative=chosen["id"] if chosen else None,
+        alternative_verified=bool(chosen and placed and not bad),
+        alternative_preview=reply if chosen else None,
         turns=turns,
     )
 
@@ -204,14 +240,14 @@ def client_for(base):
             yield client
 
 
-def evaluate(base, output=None):
+def evaluate(base, output=None, *, accept_alternatives=False):
     cases = json.loads(
         (Path(__file__).parent / "twiggy_genie_v1/intents.json").read_text()
     )
     rows = []
     with client_for(base) as client:
         for case in cases:
-            row = run_case(client, case)
+            row = run_case(client, case, accept_alternatives=accept_alternatives)
             rows.append(row)
             if not row["success"]:
                 print(
@@ -260,6 +296,12 @@ def evaluate(base, output=None):
         model_calls=sum(t["model_calls"] for t in turns),
         total_model_cost_usd=None if None in costs else round(sum(costs), 8),
     )
+    if accept_alternatives:
+        extra = sum(row["alternative_verified"] for row in rows)
+        summary.update(
+            verified_alternative_orders=extra,
+            resolved_including_substitutions=summary["successes"] + extra,
+        )
     print(json.dumps(summary, indent=2))
     if output:
         Path(output).write_text(
@@ -276,14 +318,21 @@ def evaluate(base, output=None):
             "Metric | Value",
             "---|---",
         ] + [f"{k} | {v}" for k, v in summary.items()]
+        if accept_alternatives:
+            report[0] = "# Simulated customer choice of alternatives"
+            report[2] += (
+                " The simulated customer explicitly selects the first offered alternative, "
+                "then reviews the price and confirms. The original request remains a miss. "
+                "Orders, calls and latency include these extra turns."
+            )
         report += [
             "",
-            "Case | Request | Outcome | Verified order | Calls | Latency (ms)",
-            "---|---|---|---|---|---",
+            "Case | Request | Original outcome | Selected alternative | Verified order | Calls | Latency (ms)",
+            "---|---|---|---|---|---|---",
         ]
         for row, elapsed in zip(rows, ms):
             report.append(
-                f"{row['id']} | {row['turns'][0]['text']} | {'pass' if row['success'] else 'miss'} | {row['placed']} | {sum(len(t['tool_calls']) for t in row['turns'])} | {elapsed:.1f}"
+                f"{row['id']} | {row['turns'][0]['text']} | {'pass' if row['success'] else 'miss'} | {row['selected_alternative'] or '—'} | {row['placed']} | {sum(len(t['tool_calls']) for t in row['turns'])} | {elapsed:.1f}"
             )
         Path(output).with_suffix(".md").write_text("\n".join(report) + "\n")
     return summary
@@ -302,10 +351,23 @@ if __name__ == "__main__":
         action="store_true",
         help="Run the full application on temporary SQLite with the offline parser",
     )
+    parser.add_argument(
+        "--accept-alternatives",
+        action="store_true",
+        help="Also simulate selecting an offered substitute, separately from task success.",
+    )
     args = parser.parse_args()
+    if args.accept_alternatives and not args.local:
+        parser.error("Use --local for simulated acceptance of alternatives.")
+    default_report = (
+        "docs/evaluation-alternatives.json"
+        if args.accept_alternatives
+        else "docs/evaluation.json"
+    )
     result = evaluate(
         None if args.local else args.base,
-        args.output or ("docs/evaluation.json" if args.local else None),
+        args.output or (default_report if args.local else None),
+        accept_alternatives=args.accept_alternatives,
     )
     if result["constraint_violations"]:
         raise SystemExit(1)
