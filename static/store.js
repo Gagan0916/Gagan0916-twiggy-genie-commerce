@@ -4,10 +4,12 @@ import {
   shot,
   eta,
   cheapest,
+  distance,
   bySort,
   term,
   categories,
   results,
+  queryTest,
   chooseCover,
 } from "./catalog.js";
 const $ = (id) => document.getElementById(id);
@@ -84,6 +86,7 @@ const initialFilters = () => ({
   veg: false,
   dish: "",
   rating: 0,
+  near: 0,
   price: 0,
   time: 0,
   cuisine: "",
@@ -116,6 +119,7 @@ let me = blank(),
   replyAudio = false,
   chatConfirm = false,
   menuQuery = "",
+  menuFilters = new Set(),
   returnTo = "",
   draftOptions = {},
   loading = true;
@@ -142,7 +146,9 @@ async function api(path, body, method) {
   const r = await fetch("/api/" + path, {
     signal:
       path !== "chat" && AbortSignal.timeout
-        ? AbortSignal.timeout(path === "guest/resume" ? 5000 : 22000)
+        ? AbortSignal.timeout(
+            path === "guest/resume" && !entry.hidden ? 5000 : 22000,
+          )
         : undefined,
     headers,
     body: JSON.stringify(body),
@@ -246,6 +252,7 @@ async function start() {
     throw err;
   } finally {
     $("boot").hidden = true;
+    arrowState();
   }
   if (sharedCode) await joinOrder();
   else if (
@@ -287,9 +294,6 @@ function renderHeader() {
   ]
     .filter(Boolean)
     .join(", ");
-  const slot = mealTime();
-  $("mealPick").innerHTML =
-    icon(slot.icon) + "<span>" + slot.title + " picks</span>";
   $("member").setAttribute(
     "aria-label",
     me.guest ? "Log in or manage guest account" : "Account",
@@ -297,21 +301,22 @@ function renderHeader() {
   $("member").innerHTML =
     icon("user-round") +
     "<span>" +
-    (me.guest ? "Log in" : "Account") +
+    (me.guest ? "Sign in" : "Account") +
     "</span>";
   const amount = me.cart.items.reduce((n, d) => n + d.quantity, 0);
   const fastest = Math.min(
     ...catalog.flatMap((r) => r.matches.map((d) => d.eta_minutes)),
   );
-  $("fastest").textContent = Number.isFinite(fastest)
-    ? "From " + fastest + " min"
-    : "Deliver to";
-  $("shortAddress").textContent = me.profile.address
-    ? " · " + me.profile.address
-    : "";
-  $("cartLabel").textContent = amount
-    ? "My Cart · " + money(me.cart.total)
-    : "My Cart";
+  $("shortAddress").textContent =
+    me.profile.address ||
+    (Number.isFinite(fastest) ? "From " + fastest + " min" : "Choose address");
+  $("cartLabel").textContent = amount ? money(me.cart.total) : "Cart";
+  $("basketLink").setAttribute(
+    "aria-label",
+    amount
+      ? "Open cart, " + portionCount() + ", " + money(me.cart.total)
+      : "Open cart",
+  );
   $("amount").hidden = !amount;
   $("amount").textContent = amount;
   const active = me.orders.find(
@@ -326,21 +331,17 @@ function renderHeader() {
       icon("arrow-right");
   renderDock();
 }
+function portionCount() {
+  const count = me.cart.items.reduce((n, d) => n + d.quantity, 0);
+  return count + (count === 1 ? " item" : " items");
+}
 function renderDock() {
-  const cart = me.cart.items.length;
-  const genie = true;
   $("dock").innerHTML =
-    (genie
-      ? '<button class="geniebtn" data-act="chat" aria-label="Ask Genie">' +
-        '<img src="/static/mark.svg" alt=""> Ask Genie' +
-        "</button>"
-      : "") +
-    (cart
-      ? '<button data-act="cart">' +
-        icon("shopping-bag") +
-        "View cart · " +
-        money(me.cart.total) +
-        "</button>"
+    '<button class="geniebtn" data-act="chat" aria-label="Ask Genie">' +
+    icon("sparkles") +
+    "Ask Genie</button>" +
+    (me.cart.items.length
+      ? `<button data-act="cart"><span>${portionCount()} · ${money(me.cart.total)}</span>View cart ${icon("shopping-bag")}</button>`
       : "");
 }
 function arrowState() {
@@ -350,19 +351,23 @@ function arrowState() {
     rail.scrollLeft >= rail.scrollWidth - rail.clientWidth - 2;
   one(".arrows").hidden = rail.scrollWidth <= rail.clientWidth + 1;
 }
-let dishView = false,
+const shortcuts = { time: 30, rating: 4.5, price: 198, near: 5 };
+let allRestaurants = false,
+  dishView = false,
   limit = 12,
   people = 2;
 function rankedMeals() {
-  const list = matches.flatMap((r) => r.matches.map((d) => ({ r, d })));
+  const restaurants = matches.filter((r) => !r.nameOnly);
+  const list = restaurants.flatMap((r) => r.matches.map((d) => ({ r, d })));
   const sort = {
     "Lowest price": (a, b) => a.price - b.price,
+    "Nearest first": (a, b) => a.distance_km - b.distance_km,
     "Fastest delivery": (a, b) => a.eta_minutes - b.eta_minutes,
     "Top rated": (a, b) => b.rating - a.rating,
   }[filters.sort];
   if (sort) return list.sort((a, b) => sort(a.d, b.d));
   // Rotate through restaurants so one long menu doesn't fill the first page.
-  return matches
+  return restaurants
     .map((r) =>
       [...r.matches]
         .sort((a, b) => b.rating - a.rating)
@@ -390,37 +395,25 @@ function product({ d, r }) {
  <button class="productTitle" data-act="focusMeal" data-id="${d.id}">${esc(d.name)}</button><div class="restaurantName">${esc(r.name)}</div>
  <div class="between productCost"><strong>${money(d.price)}</strong>${line ? stepper(line) : `<button class="add" data-act="add" data-id="${d.id}" aria-label="Add ${esc(d.name)}">ADD ${icon("plus")}</button>`}</div></div></article>`;
 }
+function matchingPlaces(query) {
+  const phrase = query.trim().toLowerCase();
+  return results(catalog, filters, "", me.saved).filter(
+    (r) =>
+      r.name.toLowerCase().includes(phrase) ||
+      r.cuisine.toLowerCase().includes(phrase),
+  );
+}
 function shelves(query) {
   const el = $("shelves"),
-    quick = $("quickFilters"),
     names = $("separate");
-  el.innerHTML = names.innerHTML = quick.innerHTML = "";
-  if (query) {
-    const places = results(catalog, filters, "", me.saved).filter(
-      (r) =>
-        r.name.toLowerCase().includes(query.toLowerCase()) ||
-        r.cuisine.toLowerCase().includes(query.toLowerCase()),
-    );
+  el.innerHTML = names.innerHTML = "";
+  if (query && dishView) {
+    const places = matchingPlaces(query);
     if (places.length)
       names.innerHTML = `<h2>Restaurants & cuisines</h2><div class="quickFilters">${places.map((r) => `<button data-act="menu" data-id="${r.id}">${icon("store")}${esc(r.name)}</button>`).join("")}</div>`;
     return;
   }
-  if (filters.saved || filters.dish || dishView) return;
-  quick.innerHTML =
-    [
-      ["veg", "Veg only", "leaf", true],
-      ["price", "Under ₹199", "tag", 198],
-      ["time", "Within 30 min", "clock", 30],
-      ["rating", "4.5 & above", "star", 4.5],
-    ]
-      .map(
-        ([k, v, i, n]) =>
-          `<button data-act="fastFilter" data-id="${k}" aria-pressed="${filters[k] === n}">${icon(i)}${v}</button>`,
-      )
-      .join("") +
-    '<button data-act="filters">' +
-    icon("sliders-horizontal") +
-    "All filters</button>";
+  if (query || filters.saved || filters.dish || dishView) return;
   const list = rankedMeals();
   const popular = [...list].sort(
     (a, b) => b.d.rating - a.d.rating || b.r.rating - a.r.rating,
@@ -531,6 +524,11 @@ function render() {
   renderHeader();
   const query = $("query").value.trim();
   $("discover").hidden = !!query || filters.saved;
+  for (const b of $("mobileNav").querySelectorAll("button")) {
+    if (b.dataset.act === (query ? "search" : "home"))
+      b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  }
   $("saved").setAttribute("aria-pressed", filters.saved);
   const types = categories(catalog);
   $("rail").innerHTML = types
@@ -569,12 +567,17 @@ function render() {
     rating: f.rating && "Rated " + f.rating + "+",
     price: f.price && "Up to " + money(f.price),
     time: f.time && "Within " + f.time + " min",
+    near: f.near && "Within " + f.near + " km",
     cuisine: f.cuisine,
   };
-  const keys = Object.keys(labels).filter((k) => !!labels[k]);
+  const active = Object.keys(labels).filter((k) => !!labels[k]);
+  const keys = active.filter((k) => f[k] !== shortcuts[k]);
+  for (const b of $("quickFilters").querySelectorAll("[data-act=fastFilter]")) {
+    b.setAttribute("aria-pressed", f[b.dataset.id] === shortcuts[b.dataset.id]);
+  }
   $("filters").setAttribute(
     "aria-pressed",
-    keys.some((k) => k !== "dish"),
+    active.some((k) => k !== "dish") || f.veg,
   );
   $("sort").setAttribute("aria-pressed", f.sort !== "Recommended");
   one("#sort span").textContent = f.sort === "Recommended" ? "Sort by" : f.sort;
@@ -590,16 +593,22 @@ function render() {
           "</button>",
       )
       .join("") +
-    (f.saved || query || keys.length > 1
+    (f.saved || query || active.length + Number(f.veg) > 1
       ? '<button class="link" data-act="reset">Show all</button>'
       : "");
   if (loading) return;
   matches = results(catalog, filters, query, me.saved);
+  if (!dishView && query) {
+    const ids = new Set(matches.map((r) => r.id));
+    const places = matchingPlaces(query).filter((r) => !ids.has(r.id));
+    // A restaurant name can match while none of its dishes match the search.
+    matches.push(...places.map((r) => ({ ...r, nameOnly: true })));
+  }
   shelves(query);
   $("grid").classList.toggle("productGrid", dishView && !!matches.length);
   if (!query && !f.saved && !f.dish && !dishView)
-    $("title").textContent = "Top-rated restaurants";
-  $("compare").hidden = !matches.length;
+    $("title").textContent = "Top restaurants in " + me.profile.city;
+  $("compare").hidden = !matches.some((r) => !r.nameOnly);
   if (dishView) {
     if (!query && !f.dish)
       $("title").textContent = f.saved
@@ -611,52 +620,20 @@ function render() {
     }
   }
   const used = new Set();
+  const visible =
+    allRestaurants ||
+    query ||
+    f.saved ||
+    active.length ||
+    f.veg ||
+    f.sort !== "Recommended"
+      ? matches
+      : matches.slice(0, 8);
   $("grid").innerHTML =
-    matches
-      .map((r) => {
-        const name = displayName(r.name),
-          favorite = me.saved.includes(r.id);
-        const cover = chooseCover(r, used);
-        const details =
-          query || f.dish
-            ? '<span class="match">' +
-              r.matches.length +
-              " matching " +
-              (r.matches.length === 1 ? "dish" : "dishes") +
-              "</span>"
-            : "";
-        return (
-          '<article class="restaurant"><button class="open" data-act="menu" data-id="' +
-          r.id +
-          '" aria-label="View menu for ' +
-          esc(r.name) +
-          '"><span class="photo">' +
-          shot(cover) +
-          '<span class="eta">' +
-          icon("clock") +
-          eta(r) +
-          ' min</span></span><span class="between resttitle"><span>' +
-          esc(name) +
-          "</span>" +
-          rating(r.rating) +
-          '</span><span class="between meta">' +
-          esc(r.cuisine) +
-          "<span>From " +
-          money(cheapest(r)) +
-          "</span></span>" +
-          details +
-          '</button><button aria-label="Save ' +
-          esc(r.name) +
-          '" class="heart" data-act="favorite" aria-pressed="' +
-          favorite +
-          '" data-id="' +
-          r.id +
-          '">' +
-          icon("heart") +
-          "</button></article>"
-        );
-      })
-      .join("") ||
+    visible.map((r) => restaurantCard(r, used, query || f.dish)).join("") +
+      (matches.length > visible.length
+        ? `<button class="moreMeals" data-act="allRestaurants">See all ${matches.length} restaurants ${icon("chevron-down")}</button>`
+        : "") ||
     (f.saved && !me.saved.length
       ? empty(
           "heart",
@@ -673,6 +650,25 @@ function render() {
           catalog.length ? "Clear filters" : "View preferences",
         ));
   renderDock();
+}
+function restaurantCard(r, used, matched) {
+  const total = r.matches.length;
+  const details =
+    matched && !r.nameOnly
+      ? `<span class="match">${total} matching ${total === 1 ? "dish" : "dishes"}</span>`
+      : "";
+  return `<article class="restaurant">
+    <button class="open" data-act="menu" data-id="${r.id}" aria-label="View menu for ${esc(r.name)}">
+      <span class="photo">${shot(chooseCover(r, used))}
+        <span class="startingPrice">Items from ${money(cheapest(r))}</span>
+      </span>
+      <span class="resttitle">${esc(displayName(r.name))}</span>
+      <span class="restStats">${rating(r.rating)}<span>·</span> ${eta(r)} min</span>
+      <span class="meta">${esc(r.cuisine)} · ${distance(r).toFixed(1)} km</span>
+      ${details}
+    </button>
+    <button class="heart" data-act="favorite" aria-label="Save ${esc(r.name)}" aria-pressed="${me.saved.includes(r.id)}" data-id="${r.id}">${icon("heart")}</button>
+  </article>`;
 }
 function rating(n) {
   return '<span class="rating">' + icon("star") + n.toFixed(1) + "</span>";
@@ -693,6 +689,7 @@ function empty(symbol, title, text, action, label) {
   );
 }
 function reset() {
+  dishView = allRestaurants = false;
   filters = initialFilters();
   $("query").value = "";
   render();
@@ -700,7 +697,7 @@ function reset() {
 }
 function reveal() {
   render();
-  $("restaurants").scrollIntoView({ behavior: "smooth", block: "start" });
+  $("restaurants").scrollIntoView({ block: "start" });
 }
 function findRestaurant(id) {
   return catalog.find((r) => r.id === id);
@@ -771,15 +768,21 @@ function menuItems() {
   const rank = new Set((matchesNow?.matches || []).map((d) => d.id));
   const priority =
     matchesNow && ($("query").value.trim() || filters.dish) && !menuQuery;
+  const test = queryTest(menuQuery);
   const list = r.matches
     .filter(
       (d) =>
         (!filters.veg || d.veg_type === "veg") &&
         (!filters.price || d.price <= filters.price) &&
         (!filters.time || d.eta_minutes <= filters.time) &&
-        d.name.toLowerCase().includes(menuQuery.toLowerCase()),
+        (!menuFilters.has("veg") || d.veg_type === "veg") &&
+        (!menuFilters.has("mild") || d.spice_level <= 2) &&
+        (!menuFilters.has("rated") || d.rating >= 4.5) &&
+        test(d, r),
     )
     .sort((a, b) => Number(rank.has(b.id)) - Number(rank.has(a.id)));
+  $("menuCount").textContent =
+    list.length + (list.length === 1 ? " dish" : " dishes");
   let rest = false;
   $("dishes").innerHTML =
     list
@@ -807,9 +810,11 @@ function menuItems() {
           info +
           "</div><h3>" +
           esc(d.name) +
-          "</h3><b>" +
+          '</h3><div class="menuCost"><b>' +
           money(d.price) +
           "</b>" +
+          rating(d.rating) +
+          "</div>" +
           (d.allergens.length
             ? '<p class="tiny">Contains ' +
               d.allergens.map((a) => esc(allergens[a] || a)).join(", ") +
@@ -822,8 +827,9 @@ function menuItems() {
             : '<button class="add" data-act="add" data-id="' +
               d.id +
               '">' +
+              "ADD " +
               icon("plus") +
-              " Add</button>") +
+              "</button>") +
           "</div></div>"
         );
       })
@@ -831,60 +837,109 @@ function menuItems() {
   $("menuCart").innerHTML = me.cart.items.length
     ? primary(
         "cart",
-        "View cart · " + money(me.cart.total) + " " + icon("arrow-right"),
+        `<span>${portionCount()} · ${money(me.cart.total)}</span>View cart ${icon("shopping-bag")}`,
       )
     : "";
 }
 function showMenu(id) {
   const r = findRestaurant(id);
+  if (!r)
+    return notify(
+      "This menu is unavailable. Refresh to see current restaurants.",
+    );
   menuQuery = "";
+  menuFilters.clear();
   const selected = matches.find((v) => v.id === id);
+  const selection = selected || r;
+  const matchFirst =
+    selected &&
+    selected.matches.length < r.matches.length &&
+    ($("query").value.trim() || filters.dish);
+  const options = [
+    [
+      "veg",
+      "Veg only",
+      "leaf",
+      !filters.veg &&
+        r.matches.some((d) => d.veg_type !== "veg") &&
+        r.matches.some((d) => d.veg_type === "veg"),
+    ],
+    ["rated", "4.5+", "star", r.matches.some((d) => d.rating >= 4.5)],
+    ["mild", "Mild", "", r.matches.some((d) => d.spice_level <= 2)],
+  ].filter(([, , , available]) => available);
   panel(
     "menu",
     esc(displayName(r.name)),
-    '<div class="between"><span class="muted">' +
-      esc(r.name) +
-      " · " +
-      esc(r.cuisine) +
-      "</span>" +
-      rating(r.rating) +
-      '</div><label class="search">' +
-      icon("search") +
-      '<input id="menuSearch" type="search" placeholder="Search this menu" aria-label="Search this menu"></label>' +
-      (selected &&
-      selected.matches.length < r.matches.length &&
-      ($("query").value.trim() || filters.dish)
-        ? "<small>Showing dishes that match your filters first</small>"
-        : "") +
-      groupButton(r.id) +
-      '<div id="dishes"></div><p class="tiny">Photos are illustrative. Menu labels cannot verify allergen cross-contact.</p>',
+    `<div class="storeSummary">
+      <div><div class="menuFacts">${rating(r.rating)} ${esc(r.cuisine)}</div>
+        <p>${icon("motorbike")}From ${eta(selection)} min · ${distance(r).toFixed(1)} km</p>
+      </div>
+      <button class="round" aria-label="Save ${esc(r.name)}" data-act="favorite" data-id="${r.id}" aria-pressed="${me.saved.includes(r.id)}">${icon("heart")}</button>
+    </div>
+    ${groupButton(r.id)}
+    <div class="menuTools">
+      <label class="search">${icon("search")}<input id="menuSearch" type="search" placeholder="Search this menu" aria-label="Search this menu"></label>
+      <div class="pills">${options
+        .map(
+          ([key, label, symbol]) =>
+            `<button data-act="menuFilter" data-id="${key}" aria-pressed="false">${symbol ? icon(symbol) : ""}${label}</button>`,
+        )
+        .join("")}
+        <span id="menuCount" role="status"></span>
+      </div>
+    </div>
+    ${matchFirst ? "<small>Matching dishes appear first</small>" : ""}
+    <div id="dishes"></div><p class="tiny">Photos are illustrative. Menu labels cannot verify allergen cross-contact.</p>`,
     '<div id="menuCart"></div>',
     id,
   );
   $("menuSearch").oninput = (e) => {
     menuQuery = e.target.value.trim();
     menuItems();
+    alignMenuTools();
   };
   menuItems();
+}
+function alignMenuTools() {
+  // A sticky control's offsetTop follows the scroll position. The next
+  // section stays in the document flow and marks the first menu result.
+  const controls = one(".menuTools");
+  const firstRow =
+    controls.nextElementSibling.offsetTop - controls.offsetHeight;
+  $("content").scrollTop = Math.min($("content").scrollTop, firstRow);
+}
+function confirmRestaurantChange(next) {
+  const dialog =
+    $("cartSwitchTemplate").content.firstElementChild.cloneNode(true);
+  document.body.append(dialog);
+  const previous =
+    me.cart.restaurant_name ||
+    findRestaurant(me.cart.items[0].restaurant_id)?.name ||
+    "your current restaurant";
+  $("switchInfo").textContent =
+    `Your cart has ${portionCount()} from ${previous} (${money(me.cart.total)}). Ordering from ${next.name} will remove those items.` +
+    (me.group ? " This will also close your group order." : "");
+  dialog.returnValue = "keep";
+  return new Promise((resolve) => {
+    dialog.onclose = () => {
+      dialog.remove();
+      resolve(dialog.returnValue === "replace");
+    };
+    dialog.showModal();
+  });
 }
 async function cartChange(action, id) {
   await ensureSession();
   const old = me.cart.items.find((d) => d.id === id);
   let mode = old ? "set" : "add";
   const quantity = old ? old.quantity + (action === "minus" ? -1 : 1) : 1;
-  if (
-    !old &&
-    me.cart.items.length &&
-    me.cart.items[0].restaurant_id !==
-      catalog.find((r) => r.matches.some((d) => d.id === id))?.id
-  ) {
-    if (
-      !confirm(
-        "This dish is from another restaurant. Replace your current cart?",
-      )
-    )
-      return;
-    mode = "replace";
+  if (!old && me.cart.items.length) {
+    const next = catalog.find((r) => r.matches.some((d) => d.id === id));
+    if (!next) return notify("Refresh the menu to see available dishes.");
+    if (me.cart.items[0].restaurant_id !== next.id) {
+      if (!(await confirmRestaurantChange(next))) return;
+      mode = "replace";
+    }
   }
   me.cart = await tool("add_to_cart", { dish_id: id, quantity, mode });
   chatConfirm = false;
@@ -1301,6 +1356,9 @@ const hasDestination = () =>
 async function launch() {
   const firstVisit =
     !token && location.hash === "#login" && !store.getItem("browse-as-guest");
+  // Keep the splash for the login link. A slow guest lookup should show
+  // the storefront and its loading state on the ordinary home route.
+  if (!token && !firstVisit) showHome();
   // Start session recovery during the staggered letter animation.
   const intro = new Promise((resolve) => {
     if (!firstVisit || reducedMotion.matches) return resolve();
@@ -1347,7 +1405,7 @@ function showHome() {
   entry.hidden = true;
   delete document.body.dataset.entry;
   document.title = "Twiggy • Food delivery with Genie";
-  one('meta[name="theme-color"]').content = "#fffbf2";
+  one('meta[name="theme-color"]').content = "#ff5200";
   window.scrollTo(0, 0);
   arrowState();
 }
@@ -1367,7 +1425,7 @@ function showAuth(register = false) {
   }
   entry.hidden = false;
   document.body.dataset.entry = register ? "signup" : "login";
-  one('meta[name="theme-color"]').content = "#ef402e";
+  one('meta[name="theme-color"]').content = "#ff5200";
   $("skipIntro").hidden = true;
   $("entryFallback").hidden = true;
   one(".entryContent").inert = false;
@@ -1827,6 +1885,7 @@ function showFilters() {
       group("price", "Price per dish", [
         [0, "Any price"],
         [150, "Up to ₹150"],
+        [198, "Under ₹199"],
         [300, "Up to ₹300"],
         [500, "Up to ₹500"],
       ]) +
@@ -1834,6 +1893,12 @@ function showFilters() {
         [0, "Any time"],
         [30, "Within 30 min"],
         [45, "Within 45 min"],
+      ]) +
+      group("near", "Distance", [
+        [0, "Any distance"],
+        [3, "Within 3 km"],
+        [5, "Within 5 km"],
+        [10, "Within 10 km"],
       ]) +
       group("rating", "Restaurant rating", [
         [0, "All ratings"],
@@ -2072,7 +2137,10 @@ function drawChat() {
               action("Less spicy", "something less spicy") +
               action("Preview", "preview")
             : action("Spicy under ₹300", "Spicy under ₹300") +
-              action("Vegetarian lunch", "Veg lunch") +
+              action(
+                mealTime().title + " picks",
+                "Show me " + mealTime().title.toLowerCase() + " picks",
+              ) +
               (!chat.length
                 ? action("Dinner in 25 min", "Find dinner in 25 minutes") +
                   action("Jain-friendly", "Something Jain-friendly") +
@@ -2563,17 +2631,29 @@ async function handle(act, id, b) {
       dishView = false;
       return reset();
     case "search":
-      $("query").focus();
+      focusSearch();
       return;
+    case "openPlace":
+      $("query").value = displayName(findRestaurant(id).name);
+      rememberSearch();
+      searchNow();
+      return showMenu(id);
     case "recent":
       $("query").value = id;
       searchNow();
+      rememberSearch();
       return;
     case "fastFilter": {
-      const value = { veg: true, price: 198, time: 30, rating: 4.5 }[id];
+      const value = shortcuts[id];
       filters[id] = filters[id] === value ? initialFilters()[id] : value;
       return render();
     }
+    case "allRestaurants":
+      allRestaurants = true;
+      render();
+      return $("grid")
+        .children[8]?.querySelector("button")
+        ?.focus({ preventScroll: true });
     case "allMeals":
       dishView = true;
       return reveal();
@@ -2636,15 +2716,13 @@ async function handle(act, id, b) {
       return joinOrder(id, guestMenu.mine[id] + (act === "groupPlus" ? 1 : -1));
     case "contribute":
       return joinOrder(id);
-    case "now":
-      return send("Show me " + mealTime().title.toLowerCase() + " picks");
     case "reload":
       return start();
     case "prev":
     case "next":
       return $("rail").scrollBy({
         left: (act === "next" ? 1 : -1) * $("rail").clientWidth * 0.7,
-        behavior: "smooth",
+        behavior: reducedMotion.matches ? "instant" : "smooth",
       });
     case "dish":
       dishView = true;
@@ -2708,6 +2786,7 @@ async function handle(act, id, b) {
       );
     case "saved":
       $("panel").close();
+      dishView = false;
       filters = { ...initialFilters(), saved: !filters.saved };
       $("query").value = "";
       render();
@@ -2716,9 +2795,16 @@ async function handle(act, id, b) {
       await ensureSession();
       const saved = !me.saved.includes(id);
       me.saved = await api("saved/" + id + "?saved=" + saved, undefined, "PUT");
+      if (current === "menu") b.setAttribute("aria-pressed", saved);
       render();
       return notify(saved ? "Saved to favourites" : "Removed from favourites");
     }
+    case "menuFilter":
+      if (menuFilters.has(id)) menuFilters.delete(id);
+      else menuFilters.add(id);
+      b.setAttribute("aria-pressed", menuFilters.has(id));
+      menuItems();
+      return alignMenuTools();
     case "menu":
       return showMenu(id);
     case "add":
@@ -2760,7 +2846,12 @@ async function handle(act, id, b) {
       $("query").value = "";
       return reveal();
     case "chat":
-      return showChat();
+      showChat();
+      if (b.closest(".hero") && $("query").value.trim()) {
+        $("chatText").value = $("query").value.trim();
+        $("chatText").focus();
+      }
+      return;
     case "suggest":
       return send(id);
     case "sound":
@@ -2804,12 +2895,10 @@ $("panel").onclose = () => {
     window.speechSynthesis?.cancel();
   }
 };
-$("heroAsk").onsubmit = (e) => {
-  e.preventDefault();
-  const t = $("prompt").value.trim();
-  $("prompt").value = "";
-  exclusive(() => send(t));
-};
+function focusSearch() {
+  window.scrollTo({ top: 0, behavior: "instant" });
+  $("query").focus({ preventScroll: true });
+}
 let searchTimeout;
 function recentSearches() {
   return JSON.parse(store.getItem("recent-" + (me.user_id || "guest")) || "[]");
@@ -2825,23 +2914,38 @@ function rememberSearch() {
     );
 }
 function hints() {
-  const q = $("query").value.trim().toLowerCase();
-  const items = q
-    ? [
-        ...new Set(
-          results(catalog, filters, q, me.saved).flatMap((r) =>
-            r.matches.map((d) => baseName(d.name)),
-          ),
-        ),
-      ].slice(0, 4)
-    : recentSearches();
-  $("hints").hidden = !items.length || document.activeElement !== $("query");
-  $("hints").innerHTML = items
-    .map(
-      (n) =>
-        `<button data-act="recent" data-id="${esc(n)}">${icon(q ? "search" : "clock")}${esc(n)}</button>`,
-    )
-    .join("");
+  const q = $("query").value.trim();
+  const box = $("hints");
+  if (document.activeElement !== $("query")) {
+    box.hidden = true;
+    return;
+  }
+  const food = new Set();
+  const places = q ? matchingPlaces(q).slice(0, 2) : [];
+  if (q) {
+    for (const r of matches) {
+      for (const d of r.matches) {
+        food.add(baseName(d.name));
+        if (food.size === 4) break;
+      }
+      if (food.size === 4) break;
+    }
+  }
+  const names = q ? [...food] : recentSearches();
+  box.innerHTML =
+    places
+      .map(
+        (r) =>
+          `<button data-act="openPlace" data-id="${r.id}">${icon("store")}<span>${esc(r.name)}<small>${esc(r.cuisine)} · From ${eta(r)} min</small></span>${icon("arrow-up-right")}</button>`,
+      )
+      .join("") +
+    names
+      .map(
+        (n) =>
+          `<button data-act="recent" data-id="${esc(n)}">${q ? '<span class="thumb">' + shot(n) + "</span>" : icon("clock")}<span>${esc(n)}</span>${icon("arrow-up-right")}</button>`,
+      )
+      .join("");
+  box.hidden = !box.childElementCount;
 }
 function searchNow() {
   clearTimeout(searchTimeout);
@@ -2854,40 +2958,65 @@ function searchNow() {
 $("query").onfocus = hints;
 $("query").onblur = () => {
   rememberSearch();
-  setTimeout(() => ($("hints").hidden = true), 180);
+  setTimeout(() => {
+    if (
+      !$("hints").contains(document.activeElement) &&
+      document.activeElement !== $("query")
+    )
+      $("hints").hidden = true;
+  }, 150);
 };
 $("query").oninput = () => {
   clearTimeout(searchTimeout);
   searchTimeout = setTimeout(searchNow, 160);
 };
 $("query").onkeydown = (e) => {
-  if (e.key === "Enter") {
+  if (e.key === "ArrowDown" && !$("hints").hidden) {
+    e.preventDefault();
+    $("hints").firstElementChild.focus();
+  } else if (e.key === "Escape" && !$("hints").hidden) {
+    e.preventDefault();
+    $("hints").hidden = true;
+  } else if (e.key === "Enter") {
     searchNow();
     $("query").blur();
+  }
+};
+$("hints").onfocusout = (e) => {
+  if (!$("hints").contains(e.relatedTarget) && e.relatedTarget !== $("query"))
+    $("hints").hidden = true;
+};
+$("hints").onkeydown = (e) => {
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    const sibling =
+      e.key === "ArrowDown"
+        ? e.target.nextElementSibling
+        : e.target.previousElementSibling;
+    (sibling || $("query")).focus();
+  } else if (e.key === "Escape") {
+    $("query").focus();
+    $("hints").hidden = true;
   }
 };
 window.addEventListener("keydown", (e) => {
   if (
     entry.hidden &&
     e.key === "/" &&
-    !$("panel").open &&
+    !one("dialog[open]") &&
     document.activeElement.tagName !== "INPUT"
   ) {
     e.preventDefault();
-    $("query").focus();
+    focusSearch();
   }
 });
 $("rail").onscroll = arrowState;
 window.addEventListener("resize", arrowState);
-let below = false;
-window.addEventListener(
-  "scroll",
-  () => {
-    if (below !== window.scrollY > 280) {
-      below = !below;
-      renderDock();
-    }
-  },
-  { passive: true },
-);
+function updateMasthead() {
+  const compact = window.scrollY > one(".hero").offsetHeight - 24;
+  $("masthead").classList.toggle("compact", compact);
+  $("dock").classList.toggle("compact", compact);
+}
+window.addEventListener("resize", updateMasthead);
+window.addEventListener("scroll", updateMasthead, { passive: true });
 exclusive(launch);

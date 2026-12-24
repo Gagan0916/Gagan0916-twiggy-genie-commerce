@@ -4,8 +4,8 @@ Prepare the development build, a second isolated browser, Inspector and the [com
 
 Time | Show | What to do and what to watch
 ---|---|---
-0:00–0:20 | 1. Store | Browse the nearby shelves. Search “biryani” in Bengaluru. Point to the separate Biryani Express venue and the empty dish list. Clear the query.
-0:20–0:55 | 2. Account | Open Account, sign up, then save Example Road in Bengaluru, veg, peanut and a ₹1,000 default. The last saved address becomes the default.
+0:00–0:20 | 1. Store | Browse nearby restaurants and sort by distance. Search “biryani” in Bengaluru. Point to the separate Biryani Express venue and the empty dish list. Clear the query.
+0:20–0:55 | 2. Account | Select Sign in or the account icon, create an account, then save Example Road in Bengaluru, veg, peanut and a ₹1,000 default. The last saved address becomes the default.
 0:55–1:20 | 3. Discovery | Ask Genie “Find spicy vegetarian food under ₹300 that arrives within 30 minutes. No peanuts.” Expand the tool activity and compare the three eligible cards.
 1:20–1:55 | 4. Edit | Say “Add the second one”, then “Make it two”. If the pair exceeds ₹300, show the refusal and unchanged total. Say “Clear cart”, then “Order Mysore Masala Dosa”, then “Make it two”. This separate request has room under the profile budget.
 1:55–2:10 | 5. Allergy | Ask for “Prawn curry” only if demonstrating a shellfish profile. For this peanut account, open the Inspector session below and attempt D0010. Show that the cart remains empty. Return to the site's two portions.

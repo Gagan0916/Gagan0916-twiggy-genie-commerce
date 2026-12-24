@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width,initial-scale=1,viewport-fit=cover"
     />
-    <meta name="theme-color" content="#FFD814" />
+    <meta name="theme-color" content="#ff5200" />
     <meta
       name="description"
       content="Discover nearby restaurants, explore menus and find a meal with Twiggy Genie across 36 Indian cities."
@@ -20,7 +20,7 @@
       type="font/woff2"
       crossorigin
     />
-    <link rel="preload" as="image" href="/static/courier.svg" />
+    <link rel="preload" as="image" href="/static/plates.webp" />
     <link rel="stylesheet" href="/static/store.css" />
     <link rel="stylesheet" href="/static/entry.css" />
     <link rel="stylesheet" href="/static/market.css" />
@@ -158,35 +158,114 @@
         </div>
       </div>
     </section>
-    <header>
-      <nav class="wrap">
-        <a href="/" class="brand" aria-label="Twiggy home"
-          ><img src="/static/mark.svg" alt="" />Twiggy</a
-        >
+    <header id="masthead">
+      <nav class="wrap" aria-label="Store">
+        <a href="/" class="brand" aria-label="Twiggy home">
+          <img src="/static/mark.svg" alt="" width="44" height="44" />Twiggy
+        </a>
         <span class="line"></span>
         <button
           id="location"
           data-act="location"
           aria-label="Change delivery location"
         >
+          <i data-icon="map-pin"></i>
           <span id="atHome"
-            ><strong id="fastest">Deliver to</strong
-            ><span
-              ><span id="city">Bengaluru</span
-              ><span id="shortAddress"></span></span></span
-          ><i data-icon="chevron-down"></i>
+            ><strong id="city">Bengaluru</strong><span id="shortAddress"></span
+          ></span>
+          <i data-icon="chevron-down"></i>
         </button>
+        <div class="navActions">
+          <button
+            class="navlink"
+            id="findFood"
+            data-act="search"
+            aria-label="Search"
+          >
+            <i data-icon="search"></i><span>Search</span>
+          </button>
+          <button
+            class="navlink"
+            id="group"
+            data-act="group"
+            aria-label="Group order"
+          >
+            <i data-icon="users-round"></i><span>Group order</span>
+          </button>
+          <button
+            class="navlink"
+            id="saved"
+            data-act="saved"
+            aria-label="Saved restaurants"
+          >
+            <i data-icon="heart"></i><span>Saved</span>
+          </button>
+          <button
+            class="navlink"
+            id="orderHistory"
+            data-act="orders"
+            aria-label="My orders"
+          >
+            <i data-icon="receipt-text"></i><span>Orders</span>
+          </button>
+          <button class="navlink" id="member" data-act="member">
+            <i data-icon="user-round"></i><span>Sign in</span>
+          </button>
+          <button
+            class="navlink"
+            id="basketLink"
+            data-act="cart"
+            aria-label="Open cart"
+          >
+            <i data-icon="shopping-bag"></i><span id="cartLabel">Cart</span
+            ><b id="amount" hidden>0</b>
+          </button>
+        </div>
+      </nav>
+    </header>
+    <main>
+      <nav class="hero" aria-label="Food discovery">
+        <div class="heroArt" aria-hidden="true">
+          <span class="plate dosa"></span><span class="plate rice"></span>
+          <svg
+            class="swirl"
+            viewBox="0 0 190 120"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="3"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path
+              d="M5 97C24 49 88 99 89 56S47 45 64 67C78 87 127 79 158 19M133 31l27-16 2 31"
+            />
+          </svg>
+          <svg
+            class="dashes"
+            viewBox="0 0 136 94"
+            stroke="currentColor"
+            stroke-width="5"
+            stroke-linecap="round"
+            fill="none"
+          >
+            <path
+              d="M121 65Q87 32 87 12M101 73Q63 47 48 46M90 88Q63 80 21 87"
+            />
+          </svg>
+        </div>
+        <h1 id="mainTitle">Hungry, <span id="helloCity">Bengaluru?</span></h1>
         <div class="search" role="search">
-          <i data-icon="search"></i
-          ><input
+          <i data-icon="search"></i>
+          <input
             type="search"
             id="query"
-            placeholder="Search dishes or places"
+            placeholder="Search dishes or restaurants"
             aria-label="Search for dishes or restaurants"
+            maxlength="180"
             autocomplete="off"
+            enterkeyhint="search"
+            aria-controls="hints"
           />
-          <div id="hints" hidden></div>
-          <kbd>/</kbd>
           <button
             type="button"
             class="voice"
@@ -196,151 +275,98 @@
           >
             <i data-icon="mic"></i>
           </button>
+          <button class="genie" data-act="chat" aria-label="Ask Genie">
+            <i data-icon="sparkles"></i><span>Ask Genie</span>
+          </button>
+          <div id="hints" hidden></div>
         </div>
-        <button
-          class="navlink"
-          id="group"
-          data-act="group"
-          aria-label="Group order"
-        >
-          <i data-icon="users-round"></i><span>Group order</span>
-        </button>
-        <button
-          class="navlink"
-          id="saved"
-          data-act="saved"
-          aria-label="Saved restaurants"
-        >
-          <i data-icon="heart"></i><span>Saved</span>
-        </button>
-        <button class="navlink" data-act="cart" aria-label="Open cart">
-          <i data-icon="shopping-bag"></i><span id="cartLabel">My Cart</span
-          ><b id="amount" hidden>0</b>
-        </button>
-        <button id="member" data-act="member">
-          <i data-icon="user-round"></i><span>Log in</span>
-        </button>
       </nav>
-    </header>
-    <main class="wrap">
-      <div id="boot" role="status">
-        <span class="loadingNote">Opening menus… <a href="">Reload</a></span
-        ><span class="skeleton" aria-hidden="true"></span
-        ><span class="skeleton" aria-hidden="true"></span
-        ><span class="skeleton" aria-hidden="true"></span
-        ><span class="skeleton" aria-hidden="true"></span
-        ><span class="skeleton" aria-hidden="true"></span
-        ><span class="skeleton" aria-hidden="true"></span>
-        <span
-          >If you opened this file directly, follow README.md and run python
-          launch.py from the project folder.</span
-        >
-      </div>
-      <button id="tracking" hidden data-act="orders"></button>
-      <div id="discover">
-        <section class="hero" aria-labelledby="mainTitle">
-          <img class="courier" src="/static/courier.svg" alt="" />
-          <div class="inside">
-            <button class="genie" data-act="chat">
-              <i data-icon="sparkles"></i> Ask Genie
-            </button>
-            <h1 id="mainTitle">Hungry, <em id="helloCity">Bengaluru?</em></h1>
-            <form class="ask" id="heroAsk">
-              <input
-                id="prompt"
-                placeholder="Try “Kuch spicy under ₹300”"
-                aria-label="Ask Genie to find food"
-                maxlength="800"
-                autocomplete="off"
-              />
-              <button
-                type="button"
-                class="voice"
-                data-act="mic"
-                data-id="prompt"
-                aria-label="Speak your request"
-              >
-                <i data-icon="mic"></i>
+      <div class="wrap">
+        <div id="boot" role="status">
+          <span class="loadingNote">Opening menus… <a href="">Reload</a></span
+          ><span class="skeleton" aria-hidden="true"></span
+          ><span class="skeleton" aria-hidden="true"></span
+          ><span class="skeleton" aria-hidden="true"></span
+          ><span class="skeleton" aria-hidden="true"></span
+          ><span class="skeleton" aria-hidden="true"></span
+          ><span class="skeleton" aria-hidden="true"></span>
+          <span
+            >If you opened this file directly, follow README.md and run python
+            launch.py from the project folder.</span
+          >
+        </div>
+        <button id="tracking" hidden data-act="orders"></button>
+        <div id="discover">
+          <section class="pick" id="pick">
+            <div class="heading">
+              <h2>What’s on your mind?</h2>
+              <div class="arrows">
+                <button data-act="prev" aria-label="Previous dishes">
+                  <i data-icon="arrow-left"></i>
+                </button>
+                <button data-act="next" aria-label="Next dishes">
+                  <i data-icon="arrow-right"></i>
+                </button>
+              </div>
+            </div>
+            <div class="rail" id="rail"></div>
+          </section>
+        </div>
+        <div id="separate"></div>
+        <section id="restaurants" aria-labelledby="title">
+          <div class="heading toplist">
+            <h2 id="title">Top restaurants near you</h2>
+            <div class="viewToggle" role="group" aria-label="Browse by">
+              <button id="places" data-act="places" aria-pressed="true">
+                Restaurants
               </button>
-              <button class="send" aria-label="Ask Genie">
-                <i data-icon="arrow-right"></i>
-              </button>
-            </form>
-            <div class="suggest">
-              <button data-act="suggest" data-id="Something spicy under ₹300">
-                <i data-icon="flame"></i>Spicy under ₹300
-              </button>
-              <button
-                data-act="suggest"
-                data-id="Find me a meal within 30 minutes"
-              >
-                <i data-icon="clock"></i>Under 30 min
-              </button>
-              <button data-act="now" id="mealPick">
-                <i data-icon="sun"></i><span>Pick for me</span>
+              <button id="meals" data-act="meals" aria-pressed="false">
+                Dishes
               </button>
             </div>
           </div>
-        </section>
-        <section class="pick" id="pick">
-          <div class="heading">
-            <h2>Pick a craving</h2>
-            <div class="arrows">
-              <button data-act="prev" aria-label="Previous dishes">
-                <i data-icon="arrow-left"></i>
-              </button>
-              <button data-act="next" aria-label="Next dishes">
-                <i data-icon="arrow-right"></i>
-              </button>
-            </div>
-          </div>
-          <div class="rail" id="rail"></div>
-        </section>
-      </div>
-      <div id="quickFilters" aria-label="Quick filters"></div>
-      <div id="shelves"></div>
-      <div id="separate"></div>
-      <section id="restaurants">
-        <div class="heading toplist">
-          <h2 id="title">Restaurants near you</h2>
-          <div class="tools">
-            <button data-act="veg" id="veg" aria-pressed="false">
-              <span class="switch"></span>Veg only
-            </button>
+          <div
+            class="tools"
+            id="quickFilters"
+            role="group"
+            aria-label="Filters and sorting"
+          >
             <button data-act="filters" id="filters">
-              <i data-icon="sliders-horizontal"></i>Filters
+              Filters<i data-icon="sliders-horizontal"></i>
             </button>
             <button data-act="sort" id="sort">
-              <i data-icon="arrow-up-down"></i><span>Sort by</span
-              ><i data-icon="chevron-down"></i>
+              <span>Sort by</span><i data-icon="chevron-down"></i>
+            </button>
+            <button data-act="fastFilter" data-id="time">
+              <i data-icon="zap"></i>Within 30 min
+            </button>
+            <button data-act="fastFilter" data-id="rating">Ratings 4.5+</button>
+            <button data-act="veg" id="veg" aria-pressed="false">
+              <i class="foodtype veg"></i>Veg only
+            </button>
+            <button data-act="fastFilter" data-id="price">Under ₹199</button>
+            <button data-act="fastFilter" data-id="near">
+              <i data-icon="map-pin"></i>Within 5 km
+            </button>
+            <button id="compare" data-act="compare" hidden>
+              <i data-icon="scale"></i>Compare picks
             </button>
           </div>
-        </div>
-        <div id="applied"></div>
-        <div class="browsebar">
-          <div>
-            <button id="places" data-act="places" aria-pressed="true">
-              Restaurants</button
-            ><button id="meals" data-act="meals" aria-pressed="false">
-              Dishes
-            </button>
+          <div id="applied"></div>
+          <div id="grid" aria-live="polite">
+            <div class="skeleton"></div>
+            <div class="skeleton"></div>
+            <div class="skeleton"></div>
+            <div class="skeleton"></div>
           </div>
-          <button id="compare" data-act="compare" hidden>
-            <i data-icon="sparkles"></i> Compare picks
-          </button>
-        </div>
-        <div id="grid" aria-live="polite">
-          <div class="skeleton"></div>
-          <div class="skeleton"></div>
-          <div class="skeleton"></div>
-          <div class="skeleton"></div>
-        </div>
-      </section>
-      <footer>
-        Menu photos are illustrative. Delivery is simulated. No payment is
-        collected.<button data-act="profile">Food preferences</button
-        ><button data-act="orders">My orders</button>
-      </footer>
+        </section>
+        <div id="shelves"></div>
+        <footer>
+          Menu photos are illustrative. Delivery is simulated. No payment is
+          collected.<button data-act="profile">Food preferences</button
+          ><button data-act="orders">My orders</button>
+        </footer>
+      </div>
     </main>
     <div id="dock"></div>
     <div id="mobileNav" role="navigation" aria-label="Main">
@@ -348,11 +374,23 @@
       <button data-act="search"><i data-icon="search"></i>Search</button>
       <button data-act="chat"><i data-icon="sparkles"></i>Genie</button>
       <button data-act="orders"><i data-icon="receipt-text"></i>Orders</button>
-      <button data-act="member"><i data-icon="user-round"></i>Account</button>
+      <button data-act="cart"><i data-icon="shopping-bag"></i>Cart</button>
     </div>
     <dialog id="panel" aria-labelledby="panelTitle">
       <div class="panelbody" id="panelBody"></div>
     </dialog>
+    <template id="cartSwitchTemplate">
+      <dialog id="switchCart" aria-labelledby="switchTitle">
+        <form method="dialog">
+          <h2 id="switchTitle">Start a new cart?</h2>
+          <p id="switchInfo"></p>
+          <div class="switchActions">
+            <button value="keep" autofocus>Keep cart</button>
+            <button value="replace">Replace cart</button>
+          </div>
+        </form>
+      </dialog>
+    </template>
     <div id="notice" role="status" hidden></div>
     <noscript
       >Enable JavaScript to browse restaurants and order with Genie.</noscript

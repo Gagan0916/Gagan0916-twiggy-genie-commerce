@@ -2,13 +2,19 @@
 
 Twiggy is an Indian food-ordering simulator. Ask for a meal in ordinary language, inspect compatible choices, edit a shared cart and approve a simulated order. The web assistant and external MCP clients call the same Python commerce functions.
 
-**Round 2 release** · [Six-minute walkthrough](WALKTHROUGH.md) · [Test evidence](docs/REQUIREMENTS_CHECKLIST.md) · [Architecture](ARCHITECTURE.md) · [Deployment](DEPLOYMENT.md)
+**Round 2 · Restaurant discovery** · [Six-minute walkthrough](WALKTHROUGH.md) · [Test evidence](docs/REQUIREMENTS_CHECKLIST.md) · [Architecture](ARCHITECTURE.md) · [Deployment](DEPLOYMENT.md)
 
-![Twiggy storefront with local menu photographs, the scooter mascot, delivery estimates and cart controls](docs/storefront.png)
+![Twiggy home page with search, dish shortcuts and nearby restaurants](docs/storefront.png)
 
-## Which version am I using?
+## Browse restaurants
 
-The [Vercel website](https://twiggygenie-phi.vercel.app/) and [Render API](https://twiggy-genie-commerce.onrender.com/docs) are public. The Round 2 build offers 18 typed tools and the updated storefront. The evaluator issues fresh tokens without a browser login. MCP requires a bearer token.
+Choose your city, then browse nearby restaurants or switch to **Dishes**. Cards show the lowest eligible price and fastest estimate across matched dishes. They can come from different dishes. Open the menu to see the price, rating and delivery estimate for each item. Use **Within 5 km** to limit distance or sort by **Nearest first**. Distances use the saved delivery coordinates or the city centre.
+
+Press `/` to search. Use the arrow keys and Enter to select a suggestion. **Ask Genie** opens your search as an editable message. Send it when you’re ready. A cart can contain items from one restaurant. Twiggy asks before replacing it.
+
+## Hosted demo
+
+The [Vercel website](https://twiggygenie-phi.vercel.app/) and [Render API](https://twiggy-genie-commerce.onrender.com/docs) serve the last published version. Run the project locally to check changes on this branch. The Round 2 build offers 18 typed tools and the updated storefront. The evaluator issues fresh tokens without a browser login. MCP requires a bearer token.
 
 - Public base · `https://twiggy-genie-commerce.onrender.com`
 - Evaluation token · `POST https://twiggy-genie-commerce.onrender.com/api/eval/token`
@@ -45,9 +51,10 @@ The [official ZIP](https://d2ufls9ug2ki79.cloudfront.net/uploaded/1797832421911-
 6. Start a 30-minute group invite. Guests use display names and edit their own portions. Only the host can approve the combined bill.
 
 <p>
-<img src="docs/mobile.png" width="245" alt="Mobile home and bottom navigation"/>
-<img src="docs/cart.png" width="245" alt="Mobile guest cart and tax breakdown"/>
-<img src="docs/group.png" width="245" alt="Participant controls and shared group total"/>
+<img src="docs/mobile.png" width="210" alt="Mobile home and bottom navigation"/>
+<img src="docs/restaurant-menu.png" width="210" alt="Restaurant menu with dish filters, quantity control and cart total"/>
+<img src="docs/cart.png" width="210" alt="Mobile guest cart and tax breakdown"/>
+<img src="docs/group.png" width="210" alt="Participant controls and shared group total"/>
 </p>
 
 ![Genie with an expanded tool trace, eligible alternatives and a cart panel](docs/genie.png)
@@ -118,6 +125,7 @@ python scripts/mcp_check.py "$STORE_URL"
 npm exec --yes --package=@modelcontextprotocol/inspector@2.20.0 -- python scripts/inspector_check.py "$STORE_URL"
 python scripts/store_check.py
 python scripts/round2_check.py
+python scripts/discovery_check.py
 python scripts/chat_check.py "$STORE_URL"
 python scripts/voice_check.py
 python scripts/checkout_check.py
