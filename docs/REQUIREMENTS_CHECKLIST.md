@@ -1,5 +1,7 @@
 # Acceptance matrix
 
+> Historical development snapshot before the production switch. See the [release overview](../README.md) for the current hosted configuration.
+
 The status column refers to the local development build. Hosted rollout and services requiring credentials are assessed separately. PASS indicates observed behavior under the documented tests. No competition score is implied.
 
 ID | Status | Evidence and limitations

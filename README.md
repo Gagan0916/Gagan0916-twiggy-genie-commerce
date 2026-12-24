@@ -2,13 +2,13 @@
 
 Twiggy is an Indian food-ordering simulator. Ask for a meal in ordinary language, inspect compatible choices, edit a shared cart and approve a simulated order. The web assistant and external MCP clients call the same Python commerce functions.
 
-**Development build** · [Six-minute walkthrough](WALKTHROUGH.md) · [Test evidence](docs/REQUIREMENTS_CHECKLIST.md) · [Architecture](ARCHITECTURE.md) · [Deployment](DEPLOYMENT.md)
+**Round 2 release** · [Six-minute walkthrough](WALKTHROUGH.md) · [Test evidence](docs/REQUIREMENTS_CHECKLIST.md) · [Architecture](ARCHITECTURE.md) · [Deployment](DEPLOYMENT.md)
 
 ![Twiggy storefront with local menu photographs, the scooter mascot, delivery estimates and cart controls](docs/storefront.png)
 
 ## Which version am I using?
 
-The existing [Vercel website](https://twiggygenie-phi.vercel.app/) and [Render API](https://twiggy-genie-commerce.onrender.com/docs) are public. Their evaluator and MCP routes were reachable without browser login. They still expose the older eight-tool release. This branch adds ten tools and a revised interface. It has not been published.
+The [Vercel website](https://twiggygenie-phi.vercel.app/) and [Render API](https://twiggy-genie-commerce.onrender.com/docs) are public. The Round 2 build offers 18 typed tools and the updated storefront. The evaluator issues fresh tokens without a browser login. MCP requires a bearer token.
 
 - Public base · `https://twiggy-genie-commerce.onrender.com`
 - Evaluation token · `POST https://twiggy-genie-commerce.onrender.com/api/eval/token`
@@ -129,5 +129,5 @@ The PostgreSQL script uses a disposable local server on supported systems. The c
 
 - Menu availability, prices and allergens come from the supplied snapshot. They cannot establish kitchen cross-contact safety or GPS serviceability. Unsupplied coordinates use documented city centres.
 - The deterministic parser supports selected English, Hindi, Hinglish and Telugu phrases. It cannot understand arbitrary language or certify every allergy. Browser microphone permissions and platform speech services vary.
-- The existing hosted release has fewer features. Managed storage, real provider calls, actual microphone quality and a hosted rollout of this branch are unverified. Use demo addresses and no real payment information.
+- The free hosted demo uses temporary storage. A service restart or redeployment can reset accounts, saved addresses, carts and orders. Use fictional data. Managed storage, live provider inference and physical microphone quality remain unverified.
 - Memory uses the current owner's history. Throttling and chat coordination are process-local. Production-scale deployment would require shared coordination, monitoring and load testing.

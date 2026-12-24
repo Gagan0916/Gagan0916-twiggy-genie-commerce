@@ -1,6 +1,6 @@
 # Deploying a reviewed Twiggy release
 
-This branch has only been exercised locally. Its database migration has not run against any hosted service. Main and the public release remain separate. Use a private test environment and a disposable database for rehearsal. Never point testing or evaluation scripts at customer data.
+The existing Vercel and Render projects both deploy main automatically. The current free demo has no persistent disk or managed database. The PostgreSQL settings below apply to a durable deployment. A change to the Blueprint alone does not configure an existing standalone service. Use a private test environment and a disposable database for rehearsal. Never point testing or evaluation scripts at customer data.
 
 ## Configuration
 

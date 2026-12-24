@@ -1,5 +1,7 @@
 # Twiggy Genie · Round 2 delivery
 
+> Historical development snapshot before the production switch. See the [release overview](../README.md) for the current hosted configuration.
+
 Work is isolated on `dev/round2-genie`, based on `6ca8793`. This package is a working local competition build. No changes were pushed to GitHub, Vercel, Render or a managed database. Use the bundled code for the upgraded behavior. The public release still lists eight tools. No paid infrastructure or real purchases were created.
 
 ## Findings and repairs

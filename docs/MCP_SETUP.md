@@ -1,6 +1,6 @@
 # Connect a judge or MCP client
 
-Use the direct HTTPS backend `https://twiggy-genie-commerce.onrender.com` for the existing public release. Use `http://127.0.0.1:8081` for this development build. The Vercel proxy is optional. A bearer issued by a previously deployed backend cannot authenticate against a fresh local database.
+Use the direct HTTPS backend `https://twiggy-genie-commerce.onrender.com` for the existing public release. Use `http://127.0.0.1:8081` for a local instance. The Vercel proxy is optional. A bearer issued by a previously deployed backend cannot authenticate against a fresh local database.
 
 ```sh
 BASE=http://127.0.0.1:8081
@@ -28,7 +28,7 @@ Step | Tool | Arguments
 
 A single D0001 costs ₹343. To demonstrate the extra confirmation, use seven portions and an account budget of ₹5,000. Show the first preview, ask, and call place_order without extra_confirmed. With no order_id and an extra confirmation request, show the warning and ask again. Only after that second response call with the same ID and `"extra_confirmed":true`. In chat, use “yes” then “confirm total”. Never invent an ID or echo it to the user.
 
-The development branch also advertises search_dishes, get_dish, get_restaurant, get_profile, get_favourites, get_order_history, update_cart, remove_from_cart, clear_cart and reorder. Profile writes stay on authenticated REST so the planner cannot relax protections. The tools use typed arguments and structured Pydantic results. Restaurant filters include city, cuisine, dish_name, restaurant_name, veg, veg_type, diet, exclude_allergens, min_price, max_price, min_rating, min_spice, max_spice, max_eta, max_distance_km and within_budget. The city must match the delivery profile. Prices are per portion. Search excludes closed venues. A restaurant name alone never puts unrelated meals in its dish matches.
+Round 2 also advertises search_dishes, get_dish, get_restaurant, get_profile, get_favourites, get_order_history, update_cart, remove_from_cart, clear_cart and reorder. Profile writes stay on authenticated REST so the planner cannot relax protections. The tools use typed arguments and structured Pydantic results. Restaurant filters include city, cuisine, dish_name, restaurant_name, veg, veg_type, diet, exclude_allergens, min_price, max_price, min_rating, min_spice, max_spice, max_eta, max_distance_km and within_budget. The city must match the delivery profile. Prices are per portion. Search excludes closed venues. A restaurant name alone never puts unrelated meals in its dish matches.
 
 ## Reproduce locally
 
@@ -39,4 +39,4 @@ python scripts/mcp_check.py http://127.0.0.1:8081
 npm exec --yes --package=@modelcontextprotocol/inspector@2.20.0 -- python scripts/inspector_check.py http://127.0.0.1:8081
 ```
 
-If installed separately, set MCP_INSPECTOR to the full path of mcp-inspector. The branch scripts check all 18 schemas. The older public release lists eight and requires a separate compatibility check. Both verification clients initialize the official protocol. Inspector checks isolated accounts and a ₹2,401 order. The SDK script checks bearer rejection, missing, superseded, invalid and consumed IDs, repeated pre-approvals, tracking and cancellation. Neither script is a REST substitute for MCP. Claude Desktop and Cursor were not run.
+If installed separately, set MCP_INSPECTOR to the full path of mcp-inspector. The scripts check all 18 schemas. An eight-tool list indicates the previous build. Both verification clients initialize the official protocol. Inspector checks isolated accounts and a ₹2,401 order. The SDK script checks bearer rejection, missing, superseded, invalid and consumed IDs, repeated pre-approvals, tracking and cancellation. Neither script is a REST substitute for MCP. Claude Desktop and Cursor were not run.

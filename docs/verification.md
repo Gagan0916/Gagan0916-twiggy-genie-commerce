@@ -1,5 +1,7 @@
 # Verification record
 
+> Historical development snapshot before the production switch. See the [release overview](../README.md) for the current hosted configuration.
+
 ## Scope
 
 The base revision was 6ca8793. The development tree stayed local on dev/round2-genie. All automated mutations used simulated accounts. Local checks used disposable databases. Remote checks used new evaluator identities and the currently published simulator. Credentials and raw authentication logs are excluded.
