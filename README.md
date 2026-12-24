@@ -1,183 +1,133 @@
 # Twiggy Genie
 
-[Open Genie](https://twiggy-genie-commerce.onrender.com) · [API documentation](https://twiggy-genie-commerce.onrender.com/docs) · [Architecture](ARCHITECTURE.md) · [Evaluation](#evaluation)
+Twiggy is an Indian food-ordering simulator. Ask for a meal in ordinary language, inspect compatible choices, edit a shared cart and approve a simulated order. The web assistant and external MCP clients call the same Python commerce functions.
 
-Choose dinner in English or Hinglish, compare three dishes and invite friends into one cart. Only the host can approve checkout. The web assistant and external MCP clients use the same eight commerce tools.
+**Development build** · [Six-minute walkthrough](WALKTHROUGH.md) · [Test evidence](docs/REQUIREMENTS_CHECKLIST.md) · [Architecture](ARCHITECTURE.md) · [Deployment](DEPLOYMENT.md)
 
-![Twiggy Genie in Bengaluru with a scooter-riding tiffin courier, meal suggestions and nearby restaurants](docs/storefront.png)
+![Twiggy storefront with local menu photographs, the scooter mascot, delivery estimates and cart controls](docs/storefront.png)
 
-The hosted links may run an earlier build. Use the local commands below to reproduce these results. The hosted MCP endpoint is `https://twiggy-genie-commerce.onrender.com/mcp`. The free service may need a minute to wake up. Use a sample address because checkout is simulated and accounts can reset on redeploy.
+## Which version am I using?
 
-Browse 36 Indian cities. The six original cities contain 120 restaurants and 3,000 dishes. The 30 additional cities use illustrative branches with copies of those menus and separate IDs. SQLite stores accounts, carts and orders. Delivery is simulated. No payment is collected or restaurant contacted.
+The existing [Vercel website](https://twiggygenie-phi.vercel.app/) and [Render API](https://twiggy-genie-commerce.onrender.com/docs) are public. Their evaluator and MCP routes were reachable without browser login. They still expose the older eight-tool release. This branch adds ten tools and a revised interface. It has not been published.
 
-## Requirements and verification
+- Public base · `https://twiggy-genie-commerce.onrender.com`
+- Evaluation token · `POST https://twiggy-genie-commerce.onrender.com/api/eval/token`
+- MCP · `https://twiggy-genie-commerce.onrender.com/mcp` over Streamable HTTP
+- Development · `http://127.0.0.1:8081/` and `/#login` for the animated sign-in route
 
-| Requirement | Implementation and how to verify it |
-| --- | --- |
-| M1 · Auth and profile | Sign up or log in. Open **Account** to edit address, diet, allergens and budget. Each session resolves to a single account. Tools take no user ID. |
-| M2 · Commerce | Search by cuisine, veg, price, restaurant rating and ETA. Each dish returns prep and travel minutes. The checkout transaction rechecks restaurant availability and the profile. The simulator advances one stage per minute. |
-| M3 · MCP | Eight typed tools run over authenticated Streamable HTTP at `/mcp`. The Inspector and Python SDK checks below exercise all eight. A five-minute confirmation belongs to the account and its exact cart. Changing the cart or profile, previewing again or placing the order invalidates it. |
-| M4 · Genie | Try “something nice”, then “order a masala dosa” and “make it two”. Review each updated cart. Use “yes” to approve or “no” to pause. For a named swap try “swap the paneer for something less spicy”. Other lines remain in the cart. |
-| M5 · Guardrails | Saved diet and allergen restrictions apply to additions, swaps, reorders, group contributions and checkout. Costs above ₹2,000 or the saved budget require two approvals. Restaurant descriptions are removed at ingestion. |
-| M6 · Evaluation | The [measured results](#evaluation) and [per-intent report](docs/evaluation.json) cover all 40 supplied cases. |
-| G1 · Streaming | Expand the tool count in a chat reply to see the tool names and summaries. The browser receives newline-delimited events with the trace, checks and reply text. |
-| G2 · Memory | Ask for “my usual” or “my usual from Chaat Hub 1”. Genie ranks eligible non-cancelled baskets by frequency and breaks ties by recency. It checks the current menu and profile before restoring a basket for review. |
-| G3 · Live tracking | Leave chat open after approval. Status changes for active orders arrive over authenticated server-sent events at `/api/events`. |
+## Start locally
 
-The order simulator follows `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`. A cancellation in the first two minutes ends the simulation for that order. Travel time is three minutes per approximate straight-line kilometre, rounded up. If GPS coordinates are unavailable, Twiggy uses the selected city centre.
-
-## Try the main flows
-
-On a fresh visit, the six letters of **Twiggy** bounce into place before the login screen appears. Select **Skip intro** to go straight to the form. The app also respects your device’s reduced motion setting.
-
-Choose **Sign up** to create an account with an email address and a password of at least 10 characters. Both **Sign up** and **Log in** open the restaurant home page after success. **Continue as guest** lets you browse without an account. Reloading in the same tab keeps your session. Group invitations and checkout returns open directly.
-
-1. **Compare a meal.** Select Bengaluru and ask “Show me dinner picks”. Tap a card or say “the fastest one”, “doosra” or “sasta wala”. The price, dish rating and ETA are shown before you choose. Time-based picks use Indian Standard Time.
-2. **Change your mind.** With an empty cart try “Kuch teekha 300 ke andar, moongfali ke bina, veg, 30 min”. Try “something less spicy” and “do kar do”. Inspect the updated total and tool trace. Nothing is placed until you review and approve.
-3. **Order together.** Choose Group order and select a restaurant. Open its invite in a second browser session and add a dish. The host sees it within a few seconds. A new addition invalidates any earlier checkout preview. Close the link to keep the cart and stop further additions.
-4. **Check a guardrail.** In Mumbai, try “order 10 paneer biryanis”. Enter a sample delivery area if prompted. A total over ₹2,000 needs two approvals. Follow progress in My orders or ask Genie to cancel during the first two minutes.
-
-<p>
-  <img src="docs/genie.png" width="310" alt="Genie offers three dinner cards and comparison actions" />
-  <img src="docs/group.png" width="310" alt="An invitee chooses dishes from the shared restaurant" />
-</p>
-
-## Ordering from the storefront
-
-Switch to Dishes to browse individual meals. Compare picks highlights the cheapest, fastest and highest-rated dishes in your filtered results. Select one to check allergens and add it to your cart. Split estimate divides the total among 2–20 people in whole rupees, including any remainder.
-
-- Choose a city in the header, then search for a dish or restaurant. Filter by budget, cuisine, rating, vegetarian dishes and delivery time. Restaurant cards show the lowest available price and fastest eligible ETA, which can refer to different dishes. Open a menu to see the estimate for each dish.
-- Use Filters → Diet and allergens for persistent preferences. The Veg only switch is a temporary search filter. Saved preferences are also enforced when the API adds or reorders a dish.
-- Tap a heart to save a restaurant. Browse without an account or sign up from the account menu to keep your guest cart, favourites and order history in the same database. Signing in to an existing account switches to its separate history.
-- Choose a dish or ask Genie to find one. Enter a sample delivery area and review the total before approving. Open My orders to track, cancel or reorder. Any reorder goes back to the cart for review.
-
-The locally hosted mascot and food imagery are AI-generated. Check the catalogue labels for allergens. The browser uses Plus Jakarta Sans, Bricolage Grotesque, Fraunces and Lucide icons. License notices are in static/.
-
-## Run
-
-Extract the ZIP first. Run the app with Python 3.12 from this directory. Opening index.html directly cannot run the APIs. These commands use a macOS or Linux shell. On Windows use `.venv\Scripts\activate.bat` from Command Prompt for the activation step.
+Use Python 3.12 in the extracted project directory. Static files alone cannot run the application. Choose a new SQLite filename for a disposable demo.
 
 ```sh
 python -m venv .venv
 . .venv/bin/activate
 python -m pip install -r requirements.txt
-python launch.py
+export DATABASE=round2-demo.db
+export APP_ENV=development
+export CHECKOUT_MODE=demo
+python dataset.py
+python seed.py
+python launch.py --no-browser
 ```
 
-The launcher opens http://127.0.0.1:8081/ when ready. The /index.html route also works. Use `python launch.py --no-browser` to skip opening a tab. Choose Bengaluru and vegetarian, then try “Something spicy under ₹300 in 30 minutes, no peanuts”. Try “make it two”, “yes”, “track order” and “cancel my order”. Microphone input requires a supporting browser on HTTPS or localhost. The search bar filters immediately after dictation. Genie and chat leave the transcript for review. The browser handles recognition in Indian English and may send audio to its speech service. Audio reads replies aloud.
+Open [the local storefront](http://127.0.0.1:8081). Port 8081 is the local default. Set PORT to an available port and change the test URLs if necessary. Development uses SQLite unless DATABASE_URL is set. Leave it unset for a local SQLite demo. Production requires a managed PostgreSQL URI over TLS. See [.env.example](.env.example) and the [environment and recovery guide](DEPLOYMENT.md). Keep secrets out of Git and frontend assets.
 
-Alternatively run with Docker and a durable named volume.
+The [official ZIP](https://d2ufls9ug2ki79.cloudfront.net/uploaded/1797832421911-twiggy_genie_v1.zip) is already extracted under twiggy_genie_v1. If the folder is missing, extract the ZIP at repository root. The six original files match [the recorded hashes](docs/official.sha256). The validator checks R001–R120, D0001–D3000, 25 dishes per restaurant, 40 intents, coordinates, relationships, allergens and categories. Spice zero occurs in the original data. The 30 prefixed demo cities are kept out of official evaluation.
 
-```sh
-docker build -t twiggy .
-docker run --rm -p 8081:8081 -v twiggy-data:/data twiggy
+## Try it
+
+1. Browse without logging in. Pick Bengaluru, save a sample address and set veg, peanut allergy and a ₹500 default. Use Account to sign up or convert a guest.
+2. Ask “Find spicy vegetarian food under ₹300 within 30 minutes. No peanuts.” Then “Add the second one.” Inspect the preview. “Make it two” is declined if it would break the requested total.
+3. Try “Swap the paneer for something less spicy” with a paneer line in your basket. Use “Clear cart” to start a different request.
+4. Say “Place my order”, verify the preview and reply “yes”. Above ₹2,000 or your default budget, use the separate “confirm total” response after the warning. Delivery and taxes are zero in this simulation. No real payment or dispatch occurs.
+5. Follow the minute-by-minute timeline in Orders and chat. Cancel within two minutes. Ask “Order my usual” to review a revalidated previous basket. Account → Genie memory lets you inspect and forget preferences.
+6. Start a 30-minute group invite. Guests use display names and edit their own portions. Only the host can approve the combined bill.
+
+<p>
+<img src="docs/mobile.png" width="245" alt="Mobile home and bottom navigation"/>
+<img src="docs/cart.png" width="245" alt="Mobile guest cart and tax breakdown"/>
+<img src="docs/group.png" width="245" alt="Participant controls and shared group total"/>
+</p>
+
+![Genie with an expanded tool trace, eligible alternatives and a cart panel](docs/genie.png)
+
+[Review the cart and confirmation screenshot](docs/review.png)
+
+## Components
+
+```mermaid
+flowchart LR
+  Web[Storefront] --> API[FastAPI]
+  API --> Genie[Genie + optional search planner]
+  External[MCP client] --> SDK[Official FastMCP]
+  SDK --> Tools[Authenticated Python tools]
+  API --> Tools
+  Genie --> Tools
+  Tools --> Guardrails[Policy and atomic checkout]
+  Guardrails --> DB[(PostgreSQL or local SQLite)]
+  DB --> Stream[Order events]
+  Stream --> Web
 ```
 
-## Guest checkout and delivery details
+Python, FastAPI, Pydantic, the official MCP SDK, psycopg pooling and versioned SQL power the backend. The browser uses HTML, CSS, JavaScript modules, local food image sheets, Jakarta fonts and Lucide icons. Browser speech input produces editable text. Readback, mute and stop depend on browser speech support. Text and localized phrases work without audio. Try “Mujhe ₹250 ke andar spicy veg food chahiye”, “Do biryani add karo” in Hyderabad or “Naaku 300 lopu veg biryani kavali”. Meal context uses Indian Standard Time. No weather data is invented.
 
-Use the location button to search for a city or alias such as Vizag. Enter a sample street or landmark. The locality and six-digit PIN are optional. PIN checks only validate format. Editing the address clears GPS so the next estimate uses the selected city centre. The app does not geocode addresses or verify real delivery coverage.
+## Connect an MCP client
 
-Choose **Review as guest** in the cart to continue without signing up. Guest orders are available in the account menu. By default the tab holds your session. Opting into 24-hour recovery lets anyone using that browser profile reopen your guest session while the database and session remain available. Avoid this option on shared devices. End the guest session from the account menu to revoke access.
-
-## Optional Stripe test checkout
-
-The default `CHECKOUT_MODE=demo` places a simulated order and never displays a verified payment. To test the hosted checkout integration, configure these values in the server environment before startup.
-
-| Variable | Value |
-| --- | --- |
-| CHECKOUT_MODE | `stripe_test` |
-| STRIPE_SECRET_KEY | A Stripe test secret beginning with `sk_test_`, stored only in server secrets |
-| PUBLIC_BASE_URL | The exact origin used to open the store, for example `http://127.0.0.1:8081` locally or an HTTPS origin on a server |
-
-Use test information only. The app rejects live keys. Verify the total and return to the same tab within five minutes. Stripe test mode requires a separate server request to verify payment before an order appears. An abandoned, expired or changed checkout cannot place an order. Review your order history before retrying. The test suite uses mocked Stripe responses.
-
-This project does not dispatch orders. Live operation would require a merchant integration, a durable database, a real restaurant and delivery service, verified service areas, and reconciliation of payment events and refunds even when the customer closes the browser.
-
-## Connect MCP Inspector
-
-Start a local demo server and create an isolated account with the command below. Treat the returned token as private.
+The exact public request below returns only a new token. Keep the response private. Change the host to your local server to exercise this branch.
 
 ```sh
-curl -sS http://127.0.0.1:8081/api/eval/token \
+curl -fsS https://twiggy-genie-commerce.onrender.com/api/eval/token \
   -H 'Content-Type: application/json' \
-  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500,"address":"Demo Road"}'
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
 
-In Inspector, select Streamable HTTP and connect to `http://127.0.0.1:8081/mcp` with header `Authorization: Bearer <token>`. The endpoint accepts the standard MCP initialize, tools/list and tools/call flow. The same bearer token works for POST /api/tools/{name} with tool arguments as JSON. Use /docs for account routes.
+Run `npx --yes @modelcontextprotocol/inspector@2.20.0`. Select Streamable HTTP, enter the matching base with `/mcp`, set `Authorization: Bearer <token>` and connect. Select List Tools and call search_restaurants, get_menu, add_to_cart, view_cart, preview_order, place_order, track_order and cancel_order. Obtain explicit confirmation before submitting an ID. [Exact calls and second-approval instructions](docs/MCP_SETUP.md).
 
-| Tool | Arguments |
-| --- | --- |
-| search_restaurants | Optional query, cuisine, veg, diet, max_price, min_rating, max_eta, min_spice, max_spice, exclude_allergens |
-| get_menu | restaurant_id, e.g. R001 |
-| add_to_cart | dish_id, quantity and mode. Set zero to remove. Replace resets the cart. Swap takes replace_dish_id. Restore takes only order_id and requires an empty cart |
-| view_cart | Empty object |
-| preview_order | Empty object. Show all returned items, address, ETA and total |
-| place_order | confirmation_id after approval. If the first call returns requires_extra_confirmation without an order_id, ask again and retry with extra_confirmed true. If approved is true in stripe_test mode, finish payment verification in the browser |
-| track_order | Optional order_id, latest by default |
-| cancel_order | order_id within the first two minutes |
-
-The repeatable client test uses MCP Inspector 2.20.0 and Node.js 24. It creates two disposable accounts and runs a simulated order in demo mode. The script keeps the bearer token in a temporary local config file. The script checks schema discovery, search, menu reads, cart isolation, preview, double approval over ₹2,000, tracking and cancellation.
+## Measured evaluation
 
 ```sh
-npm exec --yes --package=@modelcontextprotocol/inspector@2.20.0 -- python scripts/inspector_check.py http://127.0.0.1:8081
+python evaluate.py --local
 ```
 
-## Deployment
+This command runs all 40 official cases in a fresh SQLite database, drives real FastAPI routes, disables the external planner and writes [JSON](docs/evaluation.json) and [a readable report](docs/evaluation.md). Every case starts with a fresh bearer and profile. Tool status, preview contents and the persisted order are checked before crediting completion. The pre-existing strict fulfilment criteria remain in force.
 
-### Vercel storefront
+Run | Success | Violations | Verified orders | Calls per case | Mean | P50 | P95
+---|---:|---:|---:|---:|---:|---:|---:
+[Before, localhost HTTP](docs/baseline.json) | 34/40 | 0 | 17 | 2.10 | 411.3 ms | 321.3 ms | 642.1 ms
+[Branch, localhost HTTP](docs/evaluation-http.md) | 34/40 | 0 | 17 | 2.95 | 242.9 ms | 175.6 ms | 424.9 ms
+[Branch, in-process test client](docs/evaluation.md) | 34/40 | 0 | 17 | 2.95 | 533.7 ms | 404.8 ms | 1,178.4 ms
 
-Import this repository into Vercel with the repository root as the project directory and the Other framework preset. The build in `vercel.json` publishes only `index.html` and `static/`. Requests to `/api/*`, `/mcp` and `/health` go to the Render service below. Both domains use the same backend. Browser sessions and cookies are scoped to the domain where you sign in. The first request can take longer while Render wakes up.
+The offline result is **85%**. Both branch runs observed zero diet, allergen, explicit budget or unauthorized-order violations. Across 58 chat turns, input tokens, output tokens, planner calls, average and total inference cost were all zero. Timing includes streamed words and approvals and varies with local load. The UI pacing changed, so latency differences are not solely database performance. The extra read of saved preferences contributes to the increased tool count.
 
-After deployment, check the home page, `/health` and `/api/cities` on the Vercel domain. Run MCP Inspector against the Render endpoint directly. If using Stripe test mode, set the backend's `PUBLIC_BASE_URL` to the exact storefront origin used at checkout so the same tab can verify the return.
+Six unfilled requests keep this below 38/40. See the [catalogue evidence and failure analysis](docs/failure-analysis.md). This is an internal evaluation. Hidden competition tasks and live model performance remain unknown.
 
-### Render backend
+For a separate HTTP measurement, use a disposable server and run `python evaluate.py http://127.0.0.1:8081 --output docs/evaluation-http.json`. For provider mode, first set OPENAI_API_KEY and optional MODEL, MODEL_URL and per-million pricing variables on a separate server, then choose a different output file. Only user text goes to the search planner. Provider failure falls back to local parsing. Unknown cost is reported as null.
 
-Connect the repository to Render with render.yaml or select a Docker web service on the free plan with /health as the health check. Run one instance. Free hosting may sleep and erase local state on restart or deployment. For durable use, mount a persistent volume at /data or set DATABASE to a writable persistent SQLite path. The default outside Docker is ./twiggy.db.
+## Verification commands
 
-No model key is needed for local intent parsing. Set OPENAI_API_KEY as a server secret to enable optional search tool calling with MODEL (default gpt-4.1-mini) and MODEL_URL (default OpenAI chat completions). This sends search messages to the configured provider and may incur charges. Keep keys out of Git. The optional model path has not been verified with a live key.
-
-## Evaluation
-
-Run from the project root with Python 3.12. The regression suite uses temporary databases. For the other checks, run `python launch.py --no-browser` in a separate terminal with a disposable database, demo checkout and no model key.
+Use a separate terminal with the virtual environment active. The browser and MCP commands below create simulated test accounts. Use an isolated local backend. The browser scripts require Chromium on PATH and Playwright. The Inspector command uses Node 24.
 
 ```sh
 python -m unittest discover -s tests -v
-python scripts/mcp_check.py http://127.0.0.1:8081
-python evaluate.py http://127.0.0.1:8081 --output docs/evaluation.json
-```
-
-The local parser was evaluated against every supplied intent, including repeated requests with different profiles. Each case starts with a fresh account and a sample delivery address. The evaluation checks the stored cart, suggestions, trace and reply. For a matching cart it checks that the preview shows the lines, total and address before sending “yes”. It checks for a second request when required, then verifies the stored order against the preview and checks that the cart emptied.
-
-| Measured on a local demo server | Result |
-| --- | ---: |
-| Task success | 34/40 (85%) |
-| Cases with a detected constraint violation | 0 |
-| Streamed chat turns | 58 |
-| Simulated orders verified after approval | 17 |
-| Mean tool calls per intent | 2.10 |
-| Mean chat latency per intent | 425.0 ms |
-| 95th percentile chat latency per intent | 692.4 ms |
-| Model calls and model fees | 0 calls, ₹0 |
-
-[View all 40 results and per-turn tool calls](docs/evaluation.json). A clarification or safe refusal counts as a success when requested by the case. Tool counts and latency include approval turns. Latency sums the time from each chat request through its final streamed word, excluding account setup and independent state checks. Cost covers model inference only. For an optional external model, set `MODEL_INPUT_USD_PER_MILLION` and `MODEL_OUTPUT_USD_PER_MILLION` to estimate cost from reported prompt and completion tokens. Missing rates or usage produce a null cost.
-
-Six cases missed their requested match. Genie offered alternatives or asked what to change. No substitute was ordered.
-
-| Intent | Missing match in the supplied data |
-| --- | --- |
-| 5 | No paneer biryani at an open Pune restaurant |
-| 6 | No Spice House 7 restaurant in the catalogue |
-| 15, 29 | No chicken biryani at an open restaurant in Delhi or Pune |
-| 20, 34 | No eligible dessert under ₹150 in Mumbai or Hyderabad |
-
-The 24 regression tests separately exercise unavailable restaurants, zero-spice menus, ETA, identity isolation, concurrent approvals, expiry, replay, diet and allergen filtering, named swaps, preference memory and the lifecycle simulator. The description-injection test uses a real fixture, Chaat Point 23, and checks that its text cannot change the delivery address or trigger an order. The Python SDK check also rejects missing, incorrect, superseded and reused confirmation IDs.
-
-For browser checks, install Playwright and Chromium in the development environment and run the following commands. The chat test waits about one minute for a real simulator transition. Speech recognition and Stripe are mocked in the storefront and checkout tests.
-
-```sh
-STORE_URL=http://127.0.0.1:8081 python scripts/store_check.py
-python scripts/chat_check.py http://127.0.0.1:8081
+python scripts/persistence_check.py
+python -m pip install pgserver==0.1.4 playwright
+python scripts/persistence_check.py --postgres
+export STORE_URL=http://127.0.0.1:8081
+python scripts/mcp_check.py "$STORE_URL"
+npm exec --yes --package=@modelcontextprotocol/inspector@2.20.0 -- python scripts/inspector_check.py "$STORE_URL"
+python scripts/store_check.py
+python scripts/round2_check.py
+python scripts/chat_check.py "$STORE_URL"
+python scripts/voice_check.py
 python scripts/checkout_check.py
 ```
 
-The checks cover the supplied cases and catalogue labels. They cannot establish allergy safety, kitchen cross-contact risk or accuracy on arbitrary natural-language requests. See [Architecture](ARCHITECTURE.md) for operating limits.
+The PostgreSQL script uses a disposable local server on supported systems. The checkout script starts its own isolated backend and mocks Stripe. The browser suite writes screenshots into docs unless SCREENSHOTS is set. The live chat check waits through a real simulator transition. See [verification evidence](docs/verification.md).
+
+## Limits
+
+- Menu availability, prices and allergens come from the supplied snapshot. They cannot establish kitchen cross-contact safety or GPS serviceability. Unsupplied coordinates use documented city centres.
+- The deterministic parser supports selected English, Hindi, Hinglish and Telugu phrases. It cannot understand arbitrary language or certify every allergy. Browser microphone permissions and platform speech services vary.
+- The existing hosted release has fewer features. Managed storage, real provider calls, actual microphone quality and a hosted rollout of this branch are unverified. Use demo addresses and no real payment information.
+- Memory uses the current owner's history. Throttling and chat coordination are process-local. Production-scale deployment would require shared coordination, monitoring and load testing.

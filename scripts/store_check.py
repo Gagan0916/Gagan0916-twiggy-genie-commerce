@@ -38,7 +38,7 @@ def first_visit(browser):
       }
     });
     """)
-    p.goto(BASE)
+    p.goto(BASE + "/#login")
     assert p.evaluate("window.skipped")
     assert p.evaluate("window.toss") == [["letterToss", -1], ["letterToss", 1]] * 3
     p.wait_for_selector("body[data-entry=login] #authForm")
@@ -92,7 +92,7 @@ def walkthrough(browser, width):
     p = context.new_page()
     p.on("pageerror", lambda error: errors.append(error))
     p.set_default_timeout(12000)
-    p.goto(BASE + "/index.html")
+    p.goto(BASE + "/index.html#login")
     p.wait_for_selector("body[data-entry=login] #authForm")
     expect(p.locator("main")).to_be_hidden()
     assert p.evaluate("document.body.scrollWidth") == width
@@ -121,9 +121,10 @@ def walkthrough(browser, width):
     p.click("nav .voice")
     expect(p.locator("#notice")).to_contain_text("Microphone blocked")
     p.fill("#query", "")
+    p.wait_for_selector("#shelves .productCard")
     p.click("#meals")
     p.click(".moreMeals")
-    assert p.locator(".mealTile").count() == 24
+    assert p.locator("#grid .productCard").count() == 24
     assert p.evaluate("document.body.scrollWidth") == width
     p.click("#compare")
     p.locator("dialog .mealTile").first.click()
@@ -148,7 +149,7 @@ def walkthrough(browser, width):
     p = context.new_page()
     p.on("pageerror", lambda error: errors.append(error))
     p.set_default_timeout(12000)
-    p.goto(BASE)
+    p.goto(BASE + "/#login")
     p.wait_for_selector(".restaurant")
     p.click("#member")
     p.click("dialog [data-act=orders]")
@@ -191,7 +192,7 @@ def startup(browser):
         lambda route: route.fulfill(status=503, body="Busy"),
         times=1,
     )
-    p.goto(BASE)
+    p.goto(BASE + "/#login")
     expect(p.locator("#authError")).to_contain_text("expired")
     p.click(".guestContinue")
     p.click("[data-act=reload]")
@@ -202,7 +203,7 @@ def startup(browser):
     Object.defineProperty(window, "sessionStorage", {get(){throw new Error("disabled")}});
     window.SpeechRecognition = window.webkitSpeechRecognition = undefined;
     """)
-    p.goto(BASE)
+    p.goto(BASE + "/#login")
     p.wait_for_selector("body[data-entry=login] #authForm")
     assert p.evaluate("document.body.scrollWidth") == 320
     expect(p.locator("#skipIntro")).to_be_hidden()

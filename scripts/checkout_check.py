@@ -39,6 +39,8 @@ def provider(method, path="", **kwargs):
 
 with TemporaryDirectory() as temp, patch.dict(
     os.environ,
+    APP_ENV="test",
+    DATABASE_URL="",
     DATABASE=temp + "/test.db",
     CHECKOUT_MODE="stripe_test",
     STRIPE_SECRET_KEY="sk_test_dummy",
@@ -66,7 +68,7 @@ with TemporaryDirectory() as temp, patch.dict(
                 body=f'<a href="{BASE}/#checkout-return">Return</a><a href="{BASE}/#checkout-cancel">Cancel</a>',
             ),
         )
-        p.goto(BASE)
+        p.goto(BASE + "/#login")
         p.click(".guestContinue")
         p.wait_for_selector(".restaurant")
         p.click("#location")

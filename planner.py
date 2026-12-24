@@ -21,7 +21,7 @@ def plan(text, usage):
     if not os.getenv("OPENAI_API_KEY"):
         return {}
     # No pricing assumptions about a custom endpoint or model.
-    usage.update(model_calls=1, cost_usd=None)
+    usage.update(model_calls=1, cost_usd=None, input_tokens=None, output_tokens=None)
     try:
         r = httpx.post(
             os.getenv("MODEL_URL", "https://api.openai.com/v1/chat/completions"),
@@ -50,6 +50,10 @@ def plan(text, usage):
         )
         response = r.raise_for_status().json()
         tokens = response.get("usage") or {}
+        usage.update(
+            input_tokens=tokens.get("prompt_tokens"),
+            output_tokens=tokens.get("completion_tokens"),
+        )
         try:
             usage["cost_usd"] = (
                 tokens["prompt_tokens"]
@@ -59,6 +63,11 @@ def plan(text, usage):
             ) / 1_000_000
         except (KeyError, TypeError, ValueError):
             pass
+        if (
+            response["choices"][0]["message"]["tool_calls"][0]["function"]["name"]
+            != "search_restaurants"
+        ):
+            raise ValueError("Unsupported planner action")
         args = response["choices"][0]["message"]["tool_calls"][0]["function"][
             "arguments"
         ]
@@ -66,4 +75,5 @@ def plan(text, usage):
             exclude_defaults=True, exclude_none=True
         )
     except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
+        usage["fallback"] = True
         return {}

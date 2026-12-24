@@ -18,7 +18,13 @@ class Guardrails(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        env = patch.dict(os.environ, DATABASE=tmp.name + "/test.db", OPENAI_API_KEY="")
+        env = patch.dict(
+            os.environ,
+            APP_ENV="test",
+            DATABASE_URL="",
+            DATABASE=tmp.name + "/test.db",
+            OPENAI_API_KEY="",
+        )
         env.start()
         self.addCleanup(env.stop)
         self.client = TestClient(app)
@@ -65,6 +71,11 @@ class Guardrails(unittest.TestCase):
             first = self.tool(user, "place_order", **submit)
             self.assertIsNone(first["order_id"])
             self.assertTrue(first["requires_extra_confirmation"])
+            self.assertIsNone(self.tool(user, "place_order", **submit)["order_id"])
+            for _ in range(2):
+                self.assertIsNone(
+                    self.tool(user, "place_order", confirmation_id=secret)["order_id"]
+                )
             self.assertEqual(
                 self.tool(user, "place_order", **submit)["status"], "PLACED"
             )
@@ -283,10 +294,12 @@ class Guardrails(unittest.TestCase):
         self.assertTrue(meta["approval"])
         self.assertIn("₹2401", reply)
         reply, meta = self.speak(user, "yes")
-        self.assertIn("yes again", reply)
+        self.assertIn("confirm total", reply)
         self.assertTrue(meta["approval"])
         self.assertFalse(self.client.get("/api/me", headers=user).json()["orders"])
         reply, meta = self.speak(user, "yes")
+        self.assertNotIn("placed", reply)
+        reply, meta = self.speak(user, "confirm total")
         self.assertIn("placed", reply)
         self.assertFalse(meta["approval"])
         self.speak(user, "yes")

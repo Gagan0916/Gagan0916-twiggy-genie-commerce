@@ -1,65 +1,65 @@
-# Architecture
-
-## Request path
+# How a request becomes an order
 
 ```mermaid
-flowchart LR
-  Web[Browser] -->|Bearer token| API[FastAPI]
-  Client[MCP client] -->|Bearer token at /mcp| MCP[FastMCP]
-  API --> Genie[Genie]
-  API --> Group[Group invitations]
-  API --> Tools[Commerce tools]
+flowchart TD
+  Browser["Twiggy storefront"] --> Routes["FastAPI · REST and NDJSON"]
+  Browser --> Events["Authenticated SSE /api/events"]
+  Assistant["External assistant or Inspector"] --> MCP["FastMCP · /mcp"]
+  Routes --> Auth["Bearer session → request-scoped owner"]
+  MCP --> Auth
+  Auth --> Genie["Genie conversation controller"]
+  Genie --> Planner["Optional search-only model"]
   Genie --> Tools
-  MCP --> Tools
-  Group --> Policy[Menu and cart rules]
-  Tools --> Policy
-  Policy --> Data[(Catalogue and SQLite)]
+  Auth --> Tools["Shared registered commerce functions"]
+  Tools --> Policy["Diet, allergy, budget, ETA, preview and approval checks"]
+  Policy --> Catalogue["Verified original JSON in memory"]
+  Policy --> Storage["Transactional owner state and SQL indexes"]
+  Storage --> PG["PostgreSQL pool in production"]
+  Storage --> Local["SQLite in development"]
+  Events --> Storage
 ```
 
-The browser uses FastAPI over JSON, newline-delimited chat events and server-sent order updates. main.py authenticates both web requests and the official SDK's stateless Streamable HTTP endpoint. A request-local context carries the authenticated user ID. No public tool accepts a user ID.
+## Trust boundaries
 
-Genie dispatches the same Python callables registered with FastMCP. It invokes them in process to avoid a second network hop. The SDK generates schemas from annotations and Pydantic models. After tool execution, the browser receives a newline-delimited trace, approval state, model cost information and a word stream. Each step has a tool name and a short description of the result without any confirmation token or address.
+The static browser can browse a city without creating an account. Its first mutation obtains an isolated guest session. Sign-up can convert a guest and rotates the session. Login uses scrypt with a unique random per-user salt, n=16384, r=8, p=1. Sessions use 40 random bytes. Only their SHA-256 digests and expiration are stored. The server validates the bearer on each protected request. Logout revokes that session. The optional HttpOnly guest recovery cookie lasts 24 hours and only works at the resume route with a custom header. The browser keeps bearer state per tab. A shared device user should sign out.
 
-## Storefront
+FastAPI authentication wraps the mounted SDK before routing. ContextVar identity selects one aggregate. A client cannot pick a user by supplying an ID. The public evaluation endpoint makes a fresh owner, restricts cities and never takes an existing identity. The per-process throttle allows 90 evaluation issues per source per minute. Login and signup have a tighter limit of 15. Use one worker for this demo. Centralize abuse controls and conversational serialization when scaling.
 
-GET /api/cities supplies the city selector. locations.py attaches demo branches to the six original menu sets. The public GET /api/catalog endpoint caches up to 12 recent anonymous city menus. Authenticated requests go through search_restaurants for user-specific filtering and ETA. The browser further filters this result for discovery. The server always rechecks the original catalogue before cart mutations. Full restaurant names and IDs stay intact for ordering even when a card omits the numeric branch suffix.
+## Shared code
 
-A new visitor can browse without database writes. The first save, cart, preference or chat action creates a guest via POST /api/guest. POST /api/register converts that guest to an account in one transaction, invalidates its old tokens and issues a new one. GET /api/me combines the authenticated profile, saved restaurant IDs, cart and order history. PUT /api/saved/{rid} updates favourites. POST /api/reorder/{oid} only restores orders belonging to that account, requires an empty cart and revalidates the complete cart before committing.
+- `commerce.py` registers tools once with the official SDK. REST calls validate the same functions. Genie calls them in process with the current identity. No extra loopback HTTP call or independent agent checkout is needed.
+- `dataset.py` checks hashes and field invariants. `seed.py` upserts the six official cities. SQL stores original records, including intentionally hostile descriptions. Runtime search drops descriptions, builds per-restaurant menus, then adds clearly prefixed illustrative branches from `locations.py`. Official evaluation accounts cannot switch to them.
+- `discovery.py` keeps restaurant-name results apart from matching dishes. A name-only hit has an empty matches array. Ask for a menu by ID to browse that restaurant. An explicit cuisine or restaurant_name filter selects matching menus. Browser filtering works over the current eligible catalogue. All mutations repeat backend checks.
+- The optional OpenAI-compatible planner receives the user's utterance and a bounded search schema. It has no ordering, profile editing or approval capability. The local parser applies deterministic restrictions. Responses contain server catalogue entries. The trace allowlists numeric search limits, portion counts, diet and dish identifiers, then emits a compact result summary. Credentials, addresses and preview IDs stay out of traces. Chat transcripts themselves can include addresses. Use demo data.
+- The browser streams newline-delimited JSON through `/api/chat`. Tool events enter an async queue as registered calls finish. The local response streams in words. The model is a structured search planner, not a token generator. Recent conversation pairs (up to 20), choice IDs, cart limits and pending preview survive refresh. “No” invalidates a pending chat approval. The optional planner times out and falls back to local parsing.
 
-The static frontend is served by FastAPI. static/catalog.js contains filtering, ranking and photo selection. static/store.js owns screen state, the side panels, account and ordering flows. The frontend renders catalogue strings and user input as escaped text. A same-origin content security policy limits resource loading. Streaming routes bypass compression to avoid buffering individual updates.
+## Distance and money
 
-## Data and safety
+Haversine distance uses a 6,371 km Earth radius. Travel minutes are the ceiling of distance times three, assuming 20 km/h. Each dish adds its original prep time. One restaurant per basket, parallel preparation and one trip give the maximum line ETA. Portion count does not multiply prep time. Address text is never geocoded. GPS or supplied lat/lng takes priority. Both coordinates must be available to replace the centre.
 
-At startup commerce.py indexes the supplied JSON and removes all restaurant descriptions. Profile checks run before menu results are exposed and again when constructing a cart. The is_open flag decides availability. A cart contains dishes from one restaurant. ETA is the slowest prep time plus ceiling of three minutes per approximate straight-line kilometre. Coordinates default to city centre unless the user shares a location. Address text is displayed separately.
+City | Latitude | Longitude
+---|---:|---:
+Bengaluru | 12.972 | 77.595
+Mumbai | 19.076 | 72.878
+Delhi | 28.614 | 77.209
+Hyderabad | 17.385 | 78.487
+Chennai | 13.083 | 80.271
+Pune | 18.520 | 73.857
 
-SQLite stores a unique account, salted scrypt password hash and JSON state per user. Session rows contain SHA-256 digests of random bearer tokens with 30-day expiry. Browser tokens live in session storage. A guest can opt into a 24-hour HttpOnly, SameSite Strict cookie scoped to /api/guest/resume. The resume endpoint checks a custom header, the existing session expiry and guest status. Registration rotates the token. Logout revokes the session. Updates use BEGIN IMMEDIATE so two requests cannot consume one preview. A profile edit invalidates pending approval. A compatible cart survives the edit. Incompatible changes roll back with HTTP 409 until the user explicitly chooses to clear the cart.
+Prices use whole rupees. Tax and delivery fee are explicitly zero in the simulator. Search max_price applies per portion. Genie subtracts existing lines and divides a stated total across requested servings. Explicit basket constraints survive edits, swaps, preview and placement. The default budget guides recommendations and is a separate second-approval threshold. Direct multi-portion requests can generate an above-default preview. A stated cap cannot be overruled with a second approval. Clear the basket to discard its constraints.
 
-A preview stores a random 256-bit ID, validated line items, total and five-minute expiry in the account. An edit invalidates it. Placement rebuilds the cart, verifies the snapshot and consumes approval with the order write. Above ₹2,000, the default budget or a retained lower chat limit, the first attempt records a challenge. A subsequent explicit approval must set extra_confirmed. External clients are responsible for collecting human consent. A server can verify the protocol sequence but cannot see the external conversation.
+Diet and structured allergens are checked on every orderable line. Nonveg permits all compatible types. Eggetarian excludes meat. Jain requires both vegetarian and the dataset flag. Missing or malformed allergen data fails closed. Alias handling is limited to the supported labels. No catalogue can certify kitchen cross-contact.
 
-## Test payments
+## Transaction boundaries
 
-In stripe_test mode the normal confirmation sequence records approval without creating an order. The browser sends the confirmation ID to POST /api/checkout/start. The server creates an idempotent test session for the current account, currency and cart amount. POST /api/checkout/verify retrieves the stored session directly from Stripe. The server checks the account reference, test environment, ID, INR amount, completion and paid status. A second cart and expiry check runs in a database transaction before consuming the preview. The last verified reference can be retried without creating another order. No order can be marked verified from a browser redirect alone. This test flow depends on the browser returning and does not reconcile abandoned payments.
+SQL in `migrations/001_commerce.sql` retains the existing accounts and adds profiles, addresses, preferences, conversations, favourites, carts, items, orders, line snapshots, status events, confirmations and groups. An account's JSON aggregate is authoritative for request reads. `storage.project` updates only changed relational records inside the same transaction. This allows a compatible migration and straightforward auditing. Historical prices and prefixed demo IDs are independent of the official menu index. Data volume per owner is a scaling limit.
 
-## Conversation and delivery
+SQLite takes an immediate write transaction. PostgreSQL locks the selected owner row with SELECT FOR UPDATE and uses a bounded psycopg pool. Migrations take a transaction-scoped advisory lock. A preview records the owner, version, price and ETA snapshots, address and profile snapshot, total, mode and five-minute expiry. A new preview supersedes the previous one. Checkout recomputes the basket under that lock. The active confirmation digest must move to consumed exactly once, pointing to a unique order. Any failure rolls back both writes. An ordinary approval followed by a different explicit confirmation is required above ₹2,000 or the default budget. Duplicating either operation alone cannot place an expensive order. The client remains responsible for obtaining a human's consent before calling the tool.
 
-genie.py prioritizes pending approvals, tracking and cart edits. Ambiguous inputs prompt one question. Genie resolves a named swap against the current basket. If there is one matching line it searches for a replacement within the remaining budget, keeping the same restaurant when other items remain. The swap tool revalidates the entire cart and commits the change in one transaction.
+Group invitations store only the digest of a random 32-byte code and expire after 30 minutes. Guest edits are indexed by authenticated participant and restricted to their lines. Addition intersects guest and host eligibility. Checkout checks current participant profiles for active group contributions. The public bill exposes display aliases and subtotals. Closing a link keeps the basket under host control. Only the host can obtain its preview. The client polls for changes at five to six second intervals.
 
-For “my usual”, Genie counts non-cancelled orders by the exact dish IDs and quantities, ignoring line order. It checks current menu availability, city and dietary settings, and accepts an optional restaurant name. The most recent basket wins ties. The restore operation reads the order from the signed-in account, requires an empty cart and revalidates all items before the write. The result still goes through preview and approval.
+## Simulator and memory
 
- Optional planner.py converts a message into validated search filters. It receives no catalogue descriptions, credentials or checkout tools. The local parser normalizes common English and Hinglish requests. It can miss negations, unusual units and complex combinations. Explicit chat limits carry into follow-up suggestions and swaps for the current cart. Saved dietary restrictions apply across the catalogue, chat, direct tools, group contributions and checkout. Spoken preferences do not rewrite the saved profile.
+An order has a creation timestamp and a durable schedule at 0, 60, 120, 180 and 240 seconds. PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED. Status is computed on read even after restart. Future scheduled events are excluded from the client timeline. Cancellation is terminal and permitted only before 120 seconds. The simulator clock is intentionally accelerated and independent of the displayed menu ETA. SSE checks session validity and state every three seconds. The browser polls on stream failure and reconnects. The Orders view includes the restaurant, timestamps and ETA.
 
-For comparison requests, Genie ranks eligible dishes by the meal period in India, dish and restaurant rating, ETA and price. A shortlist contains at most three distinct dishes. The server records their IDs, portion counts and the fastest, cheapest and highest-rated IDs for five minutes. Selections resolve against those IDs and go back through add_to_cart. If there is no exact match, Genie offers eligible alternatives or asks what to change. Neither path adds a substitute automatically.
-
-## Shared orders
-
-The host chooses an open restaurant in their city. POST /api/groups/start/{rid} returns a random invitation code. A link carries that code in the URL fragment. The server stores a digest with the host ID and a 30-minute expiry. Reissuing a link revokes its predecessor. The host browser checks /api/me every five seconds while the invitation is active.
-
-POST /api/groups/visit uses the guest’s own bearer token and the invitation. It returns a menu filtered by both saved profiles, using the host’s delivery location, and a portion count. Each write adds one eligible portion, up to 25 per invitation. In the same SQLite transaction it invalidates the host’s shortlist and approval. No guest receives the host’s address, session token, confirmation ID or order history. The invitation grants no checkout permission. Closing it preserves the host’s cart.
-
-## Order tracking
-
-Each status read derives progress from the persisted order timestamp. Orders advance one stage per minute through PLACED, ACCEPTED, PREPARING, OUT_FOR_DELIVERY and DELIVERED. Cancellation is available during the first two stages. Authenticated GET /api/events checks the session and all of its account’s orders every three seconds. The first event supplies the current states. Subsequent events contain changed order IDs and statuses. The browser refreshes the order list, adds status messages to chat and closes the connection once all orders are complete. The server ends the stream on logout or session expiry.
-
-## Operating limits
-
-This design targets one worker. SQLite serializes writes and the per-user chat lock is process-local. Before high traffic, move state to a shared transactional store, use distributed rate limits, rotate sessions, add account recovery and protect the public evaluation endpoint. Menu labels cannot establish cross-contact safety. Real fulfilment requires restaurant, payment and courier integrations.
+Personalized suggestions use saved spice and meal preferences, favourites and eligible past combinations. Frequency wins, recency breaks ties. Cancelled orders are excluded. Forgetting past choices advances a memory cutoff, clears conversational state and resets spice and meal preferences without deleting accounting records. New orders can form new preferences unless memory is switched off. The application does not infer weather.

@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width,initial-scale=1,viewport-fit=cover"
     />
-    <meta name="theme-color" content="#ef402e" />
+    <meta name="theme-color" content="#FFD814" />
     <meta
       name="description"
       content="Discover nearby restaurants, explore menus and find a meal with Twiggy Genie across 36 Indian cities."
@@ -20,15 +20,10 @@
       type="font/woff2"
       crossorigin
     />
-    <link
-      rel="preload"
-      href="/static/bricolage.woff2"
-      as="font"
-      type="font/woff2"
-      crossorigin
-    />
+    <link rel="preload" as="image" href="/static/courier.svg" />
     <link rel="stylesheet" href="/static/store.css" />
     <link rel="stylesheet" href="/static/entry.css" />
+    <link rel="stylesheet" href="/static/market.css" />
     <script type="module" src="/static/store.js"></script>
   </head>
   <body data-entry="splash">
@@ -174,7 +169,11 @@
           data-act="location"
           aria-label="Change delivery location"
         >
-          <i data-icon="map-pin"></i><span id="city">Bengaluru</span
+          <span id="atHome"
+            ><strong id="fastest">Deliver to</strong
+            ><span
+              ><span id="city">Bengaluru</span
+              ><span id="shortAddress"></span></span></span
           ><i data-icon="chevron-down"></i>
         </button>
         <div class="search" role="search">
@@ -186,6 +185,7 @@
             aria-label="Search for dishes or restaurants"
             autocomplete="off"
           />
+          <div id="hints" hidden></div>
           <kbd>/</kbd>
           <button
             type="button"
@@ -214,7 +214,7 @@
           <i data-icon="heart"></i><span>Saved</span>
         </button>
         <button class="navlink" data-act="cart" aria-label="Open cart">
-          <i data-icon="shopping-bag"></i><span>Cart</span
+          <i data-icon="shopping-bag"></i><span id="cartLabel">My Cart</span
           ><b id="amount" hidden>0</b>
         </button>
         <button id="member" data-act="member">
@@ -224,7 +224,13 @@
     </header>
     <main class="wrap">
       <div id="boot" role="status">
-        Opening menus… <a href="">Reload</a>
+        <span class="loadingNote">Opening menus… <a href="">Reload</a></span
+        ><span class="skeleton" aria-hidden="true"></span
+        ><span class="skeleton" aria-hidden="true"></span
+        ><span class="skeleton" aria-hidden="true"></span
+        ><span class="skeleton" aria-hidden="true"></span
+        ><span class="skeleton" aria-hidden="true"></span
+        ><span class="skeleton" aria-hidden="true"></span>
         <span
           >If you opened this file directly, follow README.md and run python
           launch.py from the project folder.</span
@@ -233,6 +239,7 @@
       <button id="tracking" hidden data-act="orders"></button>
       <div id="discover">
         <section class="hero" aria-labelledby="mainTitle">
+          <img class="courier" src="/static/courier.svg" alt="" />
           <div class="inside">
             <button class="genie" data-act="chat">
               <i data-icon="sparkles"></i> Ask Genie
@@ -290,6 +297,9 @@
           <div class="rail" id="rail"></div>
         </section>
       </div>
+      <div id="quickFilters" aria-label="Quick filters"></div>
+      <div id="shelves"></div>
+      <div id="separate"></div>
       <section id="restaurants">
         <div class="heading toplist">
           <h2 id="title">Restaurants near you</h2>
@@ -333,6 +343,13 @@
       </footer>
     </main>
     <div id="dock"></div>
+    <div id="mobileNav" role="navigation" aria-label="Main">
+      <button data-act="home"><i data-icon="house"></i>Home</button>
+      <button data-act="search"><i data-icon="search"></i>Search</button>
+      <button data-act="chat"><i data-icon="sparkles"></i>Genie</button>
+      <button data-act="orders"><i data-icon="receipt-text"></i>Orders</button>
+      <button data-act="member"><i data-icon="user-round"></i>Account</button>
+    </div>
     <dialog id="panel" aria-labelledby="panelTitle">
       <div class="panelbody" id="panelBody"></div>
     </dialog>

@@ -100,7 +100,7 @@ export const bySort = {
   "Lowest price": (a, b) => cheapest(a) - cheapest(b),
 };
 export function results(catalog, f, query, saved) {
-  const tokens = query.toLowerCase().trim().split(/\s+/);
+  const test = queryTest(query);
   const list = [];
   for (const r of catalog) {
     if (
@@ -110,13 +110,12 @@ export function results(catalog, f, query, saved) {
     )
       continue;
     const matches = r.matches.filter((d) => {
-      const haystack = [r.name, r.cuisine, d.name].join(" ").toLowerCase();
       return (
         (!f.veg || d.veg_type === "veg") &&
         (!f.price || d.price <= f.price) &&
         (!f.time || d.eta_minutes <= f.time) &&
         (!f.dish || d.name.includes(term(f.dish))) &&
-        tokens.every((t) => haystack.includes(t))
+        test(d, r)
       );
     });
     if (matches.length) list.push({ ...r, matches });
@@ -159,4 +158,73 @@ export function chooseCover(r, used) {
   const chosen = choices.find((n) => !used.has(n)) || choices[0];
   used.add(chosen);
   return chosen;
+}
+
+const aliases = {
+  biriyani: "biryani",
+  briyani: "biryani",
+  biryanis: "biryani",
+  dosai: "dosa",
+  dosas: "dosa",
+  idly: "idli",
+  rolls: "roll",
+  golgappa: "pani puri",
+  puchka: "pani puri",
+  murgh: "chicken",
+  mithai: "dessert",
+  sweets: "dessert",
+};
+function nearWord(a, b) {
+  if (b.includes(a)) return true;
+  if (a.length < 5 || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (a[i] === b[i] && i < a.length) i++;
+  if (a.length === b.length)
+    return (
+      a.slice(i + 1) === b.slice(i + 1) ||
+      (a[i] === b[i + 1] &&
+        a[i + 1] === b[i] &&
+        a.slice(i + 2) === b.slice(i + 2))
+    );
+  return (
+    a.slice(i + Number(a.length > b.length)) ===
+    b.slice(i + Number(b.length > a.length))
+  );
+}
+function queryTest(query) {
+  let text = query.toLowerCase().replace(/non[ -]veg/g, "nonveg");
+  const cap = text.match(/(?:under|below|up to|within|less than)\s*₹?\s*(\d+)/);
+  const eta = text.match(/(\d+)\s*min/);
+  const tokens = text
+    .replace(/\d+\s*min(utes?)?/g, "")
+    .replace(/(?:under|below|up to|within|less than)\s*₹?\s*\d+/g, "")
+    .replace(/\b(food|friendly|in|meals?|dishes|under|within)\b/g, "")
+    .replaceAll("-", " ")
+    .split(/\s+/)
+    .filter(Boolean);
+  return (d, r) =>
+    (!cap || eta?.[1] === cap[1] || d.price <= +cap[1]) &&
+    (!eta || d.eta_minutes <= +eta[1]) &&
+    tokens.every((t) => {
+      if (t === "veg" || t === "vegetarian") return d.veg_type === "veg";
+      if (t === "nonveg") return d.veg_type === "nonveg";
+      if (t === "jain") return d.veg_type === "veg" && d.jain_friendly;
+      if (t === "eggetarian") return d.veg_type !== "nonveg";
+      if (t === "spicy") return d.spice_level >= 4;
+      const term = aliases[t] || t;
+      if (term === "dessert" || term === "desserts")
+        return r.cuisine === "Desserts";
+      if (
+        ["chinese", "indian", "healthy", "street", "south", "north"].includes(
+          term,
+        )
+      )
+        return r.cuisine.toLowerCase().includes(term);
+      return term.split(" ").every((k) =>
+        d.name
+          .toLowerCase()
+          .split(/\s+/)
+          .some((w) => nearWord(k, w)),
+      );
+    });
 }

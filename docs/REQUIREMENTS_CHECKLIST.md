@@ -1,0 +1,32 @@
+# Acceptance matrix
+
+The status column refers to the local development build. Hosted rollout and services requiring credentials are assessed separately. PASS indicates observed behavior under the documented tests. No competition score is implied.
+
+ID | Status | Evidence and limitations
+---|---|---
+M1 Authentication | PASS | [Storefront suite](../tests/test_storefront.py) and [browser run](../scripts/store_check.py) cover signup, password login, guest upgrade, revocation, remembered guests and addresses. [Round 2 regressions](../tests/test_round2.py) cover expiry, saved defaults, owner checks and preference reset.
+M2 Commerce API | PASS | [HTTP tests](../tests/test_guardrails.py) exercise filters, ETA, closed restaurants, cart edits, reorder and every simulator stage. [Additional cases](../tests/test_round2.py) cover details, name matching, current prices, tax, cancellation and quantity bounds.
+M3 MCP server | PASS | [SDK](../scripts/mcp_check.py) and [Inspector](../scripts/inspector_check.py) initialized over Streamable HTTP and verified schemas for 18 tools. Both exercised all eight mandatory operations. Public verification applies to the previous release only.
+M4 Genie agent | PASS | [Chat test](../scripts/chat_check.py) and [browser suite](../scripts/round2_check.py) cover tool-backed recommendations, persistence, edits and approval. [Unit cases](../tests/test_guardrails.py) cover clarification and named replacement. This assessment covers deterministic mode. Live planner unverified.
+M5 Guardrails | PASS | [46 additional tests](../tests/test_round2.py) plus [original regression coverage](../tests/test_guardrails.py) cover all four diets, label aliases, allergy conflicts, hostile descriptions, two-stage approval, single use, expiry, owner, version, address, changed price and closure. [Restart check](../scripts/persistence_check.py) races six submissions on both databases.
+M6 Evaluations | PARTIAL | [All 40](evaluation.md) run end to end, with 17 verified orders. 34 successes, 6 misses, zero observed violations. The 38/40 target remains unmet. [Reasons](failure-analysis.md).
+G1 Streaming | PASS | [Live browser test](../scripts/chat_check.py) expands real preview activity. [Trace capture](genie.png) shows local tool filters and summaries. The response streams NDJSON.
+G2 Preference memory | PASS | [Memory tests](../tests/test_guardrails.py) check frequency, restaurant context, isolation and revalidation. [Forget test](../tests/test_round2.py) retains order history. [Live browser test](../scripts/chat_check.py) restores a previous basket without placing it.
+G3 Tracking | PASS | Authenticated SSE produced acceptance in chat after one simulator minute. The [lifecycle test](../tests/test_guardrails.py) exercises all states with controlled time. [Restart check](../scripts/persistence_check.py) verifies durable history. A forced proxy disconnect was not independently exercised.
+B1 Voice | PARTIAL | [Voice test](../scripts/voice_check.py) mocks recognition, transcript editing, language, readback, stop and mute. [Store test](../scripts/store_check.py) checks denied and unavailable microphones. No physical microphone or speaker test.
+B2 Hinglish | PASS | [Additional regressions](../tests/test_round2.py) exercise Hinglish price and spice edits, Hindi and Telugu queries and portions. [Original tests](../tests/test_guardrails.py) exercise spoken aliases. The parser supports a phrase subset.
+B3 Groups | PASS | [Two-context browser check](../scripts/round2_check.py) verifies alias, contributions, updates, shared total and host closure. [HTTP checks](../tests/test_round2.py) reject edits to someone else's lines and changed diet conflicts. [Expiry and isolation tests](../tests/test_guardrails.py) cover link lifecycle.
+B4 Context | PASS | [Meal period tests](../tests/test_guardrails.py) cover IST meal boundaries. [Browser checks](../scripts/round2_check.py) exercise constrained suggestions. No weather provider configured.
+
+## Release checks
+
+Item | Status | Evidence
+---|---|---
+Dataset and identifiers | PASS | Six files matched the official ZIP, [hashes](official.sha256), 120 unique restaurants, 3,000 exact dish identifiers, 25 per restaurant, 40 intents, six evaluation cities. Repeated seeding passed.
+Official evaluator | PASS | The [contract test](../tests/test_round2.py) checks the exact request, token-only response and different identities. Both public origins also yielded fresh empty carts.
+Desktop and mobile | PASS | [Chromium test](../scripts/round2_check.py) checked 320, 375, 390, 430, 768, 1024, 1440 and 1920 px, including cart controls. [Measured performance](verification.md).
+PostgreSQL and SQLite | PASS | [Disposable restart suite](../scripts/persistence_check.py) checked six racing requests, relational counts, two seeds and application restart on both engines. A real local PostgreSQL server used production mode.
+Docker | PASS | Built locally, then ran the isolated image without outbound network and checked homepage, health and token issuance. See [evidence](verification.md).
+New Render, Vercel and managed database release | NOT VERIFIED | Deployment withheld. [Instructions](../DEPLOYMENT.md) and local container checks are available.
+Third-party LLM, Stripe service, Claude Desktop and Cursor | NOT VERIFIED | No provider inference, payment or desktop assistant session was used. Checkout verification used simulated test responses. Official SDK and Inspector were used.
+Repository eligibility | PARTIAL | GitHub returned public and 2026-12-22T15:08:11Z. No verified competition unlock timestamp was supplied.

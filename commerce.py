@@ -1,4 +1,4 @@
-import json, math, time, secrets, os, sqlite3, hashlib
+import json, math, time, secrets, os, hashlib
 from contextvars import ContextVar
 from locations import add_branches
 from typing import Annotated, Literal
@@ -16,19 +16,40 @@ centers = dict(
 )
 
 
-def catalog(name):
-    return {i["id"]: i for i in json.load(open("twiggy_genie_v1/" + name + ".json"))}
+from dataset import official, CITIES, ALLERGENS
+from discovery import matches as name_matches, parse_search
 
-
-restaurants = catalog("restaurants")
-for r in restaurants.values():
-    r.pop("description")
-dishes = catalog("dishes")
+# Descriptions remain intact on disk. Only allow catalogue fields used by commerce.
+restaurants = {
+    r["id"]: {k: v for k, v in r.items() if k != "description"} for r in official()[0]
+}
+dishes = {d["id"]: dict(d) for d in official()[1]}
 menus = {k: [] for k in restaurants}
 for d in dishes.values():
     menus[d["restaurant_id"]].append(d)
 add_branches(centers, restaurants, dishes, menus)
-allergy = {"peanut", "tree_nut", "gluten", "soy", "dairy", "shellfish", "egg"}
+allergy = ALLERGENS
+ALIASES = {
+    "groundnut": "peanut",
+    "ground_nut": "peanut",
+    "moongfali": "peanut",
+    "milk": "dairy",
+    "lactose": "dairy",
+    "paneer": "dairy",
+    "soya": "soy",
+    "soybean": "soy",
+    "wheat": "gluten",
+    "shell_fish": "shellfish",
+    "prawn": "shellfish",
+    "shrimp": "shellfish",
+    "crab": "shellfish",
+    "almond": "tree_nut",
+    "cashew": "tree_nut",
+    "walnut": "tree_nut",
+    "treenut": "tree_nut",
+    "pistachio": "tree_nut",
+}
+
 Diet = Literal["veg", "nonveg", "jain", "eggetarian"]
 
 
@@ -39,13 +60,17 @@ def normalize_allergens(values: list[str]) -> list[str]:
         if name == "nut":
             names.update(("tree_nut", "peanut"))
         else:
-            names.add("dairy" if name == "milk" else name)
+            names.add(ALIASES.get(name, name))
     if names - allergy:
         raise ValueError("Unsupported allergen")
     return sorted(names)
 
 
 def contains_allergen(dish, blocked):
+    if not isinstance(dish.get("allergens"), list) or not all(
+        isinstance(v, str) and v in allergy for v in dish["allergens"]
+    ):
+        return True
     return bool(set(blocked).intersection(dish["allergens"])) or (
         "egg" in blocked and dish["veg_type"] == "egg"
     )
@@ -54,12 +79,17 @@ def contains_allergen(dish, blocked):
 class Profile(BaseModel):
     model_config = ConfigDict(extra="forbid")
     city: str
+    full_name: str = Field(default="", max_length=100)
+    phone: str = Field(default="", pattern=r"^(?:[+]?[0-9][0-9 -]{6,18})?$")
+    spice: int | None = Field(None, ge=0, le=5)
+    meal_preference: str = Field(default="", max_length=64)
+    memory_enabled: bool = True
     diet: Diet
     address: str = Field(default="", max_length=300)
     locality: str = Field(default="", max_length=100)
     pin: str = Field(default="", pattern=r"^(?:[1-9][0-9]{5})?$")
     budget: int = Field(default=500, gt=0)
-    allergens: list[str] = []
+    allergens: list[str] = Field(default_factory=list, max_length=30)
     lat: float | None = Field(None, ge=-90, le=90)
     lng: float | None = Field(None, ge=-180, le=180)
 
@@ -91,7 +121,20 @@ class Profile(BaseModel):
         return normalize_allergens(v)
 
 
+ADDRESS_FIELDS = ("city", "address", "locality", "pin", "lat", "lng")
+
+
+def remember_address(s):
+    p = s["profile"]
+    if p.get("address"):
+        entry = {key: p.get(key) for key in ADDRESS_FIELDS}
+        s["addresses"] = [entry] + [
+            old for old in s.get("addresses", []) if old != entry
+        ][:11]
+
+
 class Dish(BaseModel):
+    distance_km: float = 0
     id: str
     restaurant_id: str
     name: str
@@ -117,7 +160,26 @@ class Restaurant(BaseModel):
     matches: list[Dish]
 
 
+class Event(BaseModel):
+    status: str
+    at: float
+
+
 class Result(BaseModel):
+    cart_version: int = 0
+    subtotal: int = 0
+    delivery_fee: int = 0
+    taxes: int = 0
+    delivery_address: str | None = None
+    restaurant_id: str | None = None
+    restaurant_name: str | None = None
+    timeline: list[Event] = []
+    profile: Profile | None = None
+    order_ids: list[str] = []
+    favourites: list[str] = []
+    warning: str = (
+        "Labels cannot rule out kitchen cross-contact. Check with the restaurant for severe allergies."
+    )
     restaurants: list[Restaurant] = []
     dishes: list[Dish] = []
     items: list[Dish] = []
@@ -135,18 +197,11 @@ class Result(BaseModel):
     approved: bool = False
 
 
-def db():
-    conn = sqlite3.connect(os.getenv("DATABASE", "twiggy.db"), timeout=10)
-    conn.execute(
-        "CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,email TEXT UNIQUE,password TEXT,state TEXT)"
-    )
-    conn.execute(
-        "CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,user TEXT,expires REAL)"
-    )
-    return conn
-
+from storage import db, save_state
+from copy import deepcopy
 
 identity = ContextVar("identity")
+turn_limits = ContextVar("turn_limits", default=None)
 
 
 def digest(v):
@@ -166,15 +221,34 @@ def read_state():
     return json.loads(row[0])
 
 
-def run(fn, **kwargs):
+def run(fn, *, check_participants=False, **kwargs):
     with db() as c:
         c.execute("BEGIN IMMEDIATE")
         uid = identity.get()
-        s = json.loads(
-            c.execute("SELECT state FROM users WHERE id=?", (uid,)).fetchone()[0]
-        )
+        s = c.lock_state(uid)
+        old = deepcopy(s)
+        if check_participants:
+            for member, lines in s.get("group", {}).get("members", {}).items():
+                participant = json.loads(
+                    c.execute(
+                        "SELECT state FROM users WHERE id=?", (member,)
+                    ).fetchone()[0]
+                )["profile"]
+                for did in lines["items"]:
+                    d = dishes[did]
+                    check(
+                        allowed(d, participant["diet"])
+                        and not contains_allergen(d, participant["allergens"]),
+                        "Participant preferences changed. Review the shared basket.",
+                    )
+        version = s.get("cart_version", 0)
+        before = (dict(s["cart"]), dict(s["profile"]))
         result = fn(s, **kwargs)
-        c.execute("UPDATE users SET state=? WHERE id=?", (json.dumps(s), uid))
+        if before != (s["cart"], s["profile"]):
+            s["cart_version"] = version + 1
+            if isinstance(result, Result) and not result.order_id:
+                result.cart_version = version + 1
+        save_state(c, uid, s, old)
         return result
 
 
@@ -201,11 +275,17 @@ def item(p, d, quantity=1):
     a, b = centers[p["city"]]
     if p.get("lat") != None and p.get("lng") != None:
         a, b = p["lat"], p["lng"]
-    km = 111 * math.hypot(a - r["lat"], (b - r["lng"]) * math.cos(math.radians(a)))
+    a, b, x, y = map(math.radians, (a, b, r["lat"], r["lng"]))
+    h = (
+        math.sin((a - x) / 2) ** 2
+        + math.cos(a) * math.cos(x) * math.sin((b - y) / 2) ** 2
+    )
+    km = 12742 * math.asin(math.sqrt(min(1, max(0, h))))
     travel = math.ceil(km * 3)
     return Dish(
         **d,
         quantity=quantity,
+        distance_km=round(km, 3),
         travel_minutes=travel,
         eta_minutes=d["prep_minutes"] + travel
     )
@@ -231,85 +311,161 @@ def search_restaurants(
     exclude_allergens: list[str] = [],
     min_spice: Annotated[int, Field(ge=0, le=5)] = 0,
     max_spice: Annotated[int, Field(ge=0, le=5)] = 5,
+    city: str = "",
+    restaurant_name: str = "",
+    dish_name: str = "",
+    min_price: Annotated[int, Field(ge=0)] = 0,
+    max_distance_km: Annotated[float, Field(ge=0)] | None = None,
+    veg_type: Literal["veg", "egg", "nonveg"] | None = None,
+    within_budget: bool = False,
 ) -> Result:
-    """Search open nearby restaurants and safe dishes. Prices in INR per portion, ETA in minutes. Pass dish or restaurant name as query."""
-
-    return browse(
-        read_state()["profile"],
-        query,
-        cuisine,
-        veg,
-        max_price,
-        min_rating,
-        max_eta,
-        diet,
-        exclude_allergens,
-        min_spice,
-        max_spice,
-    )
+    """Search open restaurants in your delivery city. Query matches dish names or separate restaurant hits. Use cuisine or restaurant_name for all eligible dishes there. Prices in INR per portion, distance in km, ETA in minutes. within_budget accounts for current cart."""
+    args = locals().copy()
+    state = read_state()
+    if args.pop("within_budget"):
+        available = (
+            state.get("limits", {}).get("budget", state["profile"]["budget"])
+            - cart(state).total
+        )
+        args["max_price"] = min(
+            available, max_price if max_price is not None else available
+        )
+    return browse(state["profile"], **args)
 
 
 def browse(
-    profile: dict,
-    query: str = "",
-    cuisine: str = "",
-    veg: bool = False,
-    max_price: int | None = None,
-    min_rating: float = 0,
-    max_eta: int | None = None,
-    diet: Diet | None = None,
-    exclude_allergens: list[str] = [],
-    min_spice: int = 0,
-    max_spice: int = 5,
-) -> Result:
-    """Search open nearby restaurants and safe dishes. Prices in INR per portion, ETA in minutes. Pass dish or restaurant name as query."""
-
+    profile,
+    query="",
+    cuisine="",
+    veg=False,
+    max_price=None,
+    min_rating=0,
+    max_eta=None,
+    diet=None,
+    exclude_allergens=(),
+    min_spice=0,
+    max_spice=5,
+    city="",
+    restaurant_name="",
+    dish_name="",
+    min_price=0,
+    max_distance_km=None,
+    veg_type=None,
+):
     excluded = normalize_allergens(exclude_allergens)
-
+    query, q_diet, price = parse_search(query)
+    if query in ("dessert", "desserts", "sweets", "mithai") and not cuisine:
+        cuisine, query = "Desserts", ""
+    if city and city.casefold() != profile["city"].casefold():
+        raise ValueError("Change your delivery city to search that area.")
     found = []
     for rid, r in restaurants.items():
+        if (
+            restaurant_name
+            and restaurant_name[-1].isdigit()
+            and restaurant_name.casefold() != r["name"].casefold()
+        ):
+            continue
         if (
             r["city"] != profile["city"]
             or not r["is_open"]
             or r["rating"] < min_rating
-            or cuisine.lower() not in r["cuisine"].lower()
+            or cuisine.casefold() not in r["cuisine"].casefold()
+            or not name_matches(restaurant_name, r["name"])
         ):
             continue
-        matches = []
+        hits = []
+        compatible = False
         for d in menus[rid]:
-            if (
-                query.lower()
-                not in (r["name"] + " " + r["cuisine"] + " " + d["name"]).lower()
-            ):
-                continue
             if (
                 veg
                 and d["veg_type"] != "veg"
-                or diet
-                and not allowed(d, diet)
+                or veg_type
+                and d["veg_type"] != veg_type
+                or q_diet == "nonveg"
+                and d["veg_type"] != "nonveg"
+                or any(v and not allowed(d, v) for v in [diet, q_diet])
                 or contains_allergen(d, excluded)
                 or not min_spice <= d["spice_level"] <= max_spice
+                or d["price"] < min_price
+                or any(
+                    cap is not None and d["price"] > cap for cap in (price, max_price)
+                )
+                or not name_matches(dish_name, d["name"])
             ):
                 continue
             try:
                 x = item(profile, d)
             except ValueError:
                 continue
-            if (max_price is None or x.price <= max_price) and (
-                max_eta is None or x.eta_minutes <= max_eta
+            if (
+                max_eta is not None
+                and x.eta_minutes > max_eta
+                or max_distance_km is not None
+                and x.distance_km > max_distance_km
             ):
-                matches.append(x)
-        if matches:
-            found.append(
-                Restaurant(**r, matches=sorted(matches, key=lambda i: -i.rating))
-            )
-    return Result(restaurants=sorted(found, key=lambda r: -r.rating))
+                continue
+            compatible = True
+            if name_matches(query, d["name"]):
+                hits.append(x)
+        if (
+            hits
+            or compatible
+            and query
+            and (name_matches(query, r["name"]) or name_matches(query, r["cuisine"]))
+        ):
+            found.append(Restaurant(**r, matches=sorted(hits, key=lambda d: -d.rating)))
+    return Result(restaurants=sorted(found, key=lambda r: (not r.matches, -r.rating)))
+
+
+@mcp.tool()
+def search_dishes(
+    query: str = "",
+    cuisine: str = "",
+    veg: bool = False,
+    max_price: Annotated[int, Field(ge=0)] | None = None,
+    min_rating: Annotated[float, Field(ge=0, le=5)] = 0,
+    max_eta: Annotated[int, Field(ge=0)] | None = None,
+    diet: Diet | None = None,
+    exclude_allergens: list[str] = [],
+    min_spice: Annotated[int, Field(ge=0, le=5)] = 0,
+    max_spice: Annotated[int, Field(ge=0, le=5)] = 5,
+    city: str = "",
+    restaurant_name: str = "",
+    dish_name: str = "",
+    min_price: Annotated[int, Field(ge=0)] = 0,
+    max_distance_km: Annotated[float, Field(ge=0)] | None = None,
+    veg_type: Literal["veg", "egg", "nonveg"] | None = None,
+    within_budget: bool = False,
+) -> Result:
+    """Find compatible dish-name matches only, in INR. Use veg_type for exact category, diet for compatibility and within_budget for remaining profile budget."""
+    rows = search_restaurants(**locals()).restaurants
+    return Result(dishes=[d for r in rows for d in r.matches])
+
+
+@mcp.tool()
+def get_dish(dish_id: str) -> Result:
+    """Read one open, local, compatible dish with price, distance and ETA."""
+    check(dish_id in dishes, "Unknown dish.")
+    return Result(dishes=[item(read_state()["profile"], dishes[dish_id])])
+
+
+@mcp.tool()
+def get_restaurant(restaurant_id: str) -> Result:
+    """Get restaurant details and its eligible menu in your delivery area."""
+    r = restaurants.get(restaurant_id)
+    check(
+        r and r["city"] == read_state()["profile"]["city"],
+        "Unknown restaurant in this city.",
+    )
+    return Result(restaurants=[Restaurant(**r, matches=get_menu(restaurant_id).dishes)])
 
 
 @mcp.tool()
 def get_menu(restaurant_id: str) -> Result:
     """List eligible menu items by restaurant ID."""
     profile = read_state()["profile"]
+    check(restaurant_id in menus, "Unknown restaurant.")
     available = []
     for dish in menus.get(restaurant_id, []):
         try:
@@ -330,11 +486,37 @@ def delivery_address(profile):
     )
 
 
+def enforce_limits(result, limits):
+    check(
+        "budget" not in limits or result.total <= limits["budget"],
+        "This exceeds your requested total. Choose fewer portions or clear the cart to reset the limit.",
+    )
+    check(
+        limits.get("max_eta") is None or result.eta_minutes <= limits["max_eta"],
+        "That would exceed your requested delivery time.",
+    )
+    for d in result.items:
+        check(
+            (not limits.get("diet") or allowed(dishes[d.id], limits["diet"]))
+            and not contains_allergen(
+                dishes[d.id], limits.get("exclude_allergens", [])
+            ),
+            "This conflicts with the dietary limits for this cart.",
+        )
+
+
 def cart(s):
     items = [item(s["profile"], dishes[k], q) for k, q in s["cart"].items()]
+    subtotal = sum(i.price * i.quantity for i in items)
+    rid = items[0].restaurant_id if items else None
     return Result(
         items=items,
-        total=sum(i.price * i.quantity for i in items),
+        subtotal=subtotal,
+        total=subtotal,
+        cart_version=s.get("cart_version", 0),
+        restaurant_id=rid,
+        restaurant_name=restaurants[rid]["name"] if rid else None,
+        delivery_address=delivery_address(s["profile"]),
         eta_minutes=max((i.eta_minutes for i in items), default=0),
         address=delivery_address(s["profile"]),
     )
@@ -357,9 +539,15 @@ def add_to_cart(
     """Add dish_id, set its quantity (zero removes), or replace the cart. Swap changes only replace_dish_id. Restore uses just order_id with an empty cart and never places an order."""
 
     def edit(s):
+        if turn_limits.get() is not None:
+            s["limits"] = turn_limits.get()
         check(bool(replace_dish_id) == (mode == "swap"), "Specify one dish to swap.")
         check(
             bool(order_id) == (mode == "restore"), "Order ID required only for restore."
+        )
+        check(
+            quantity > 0 or mode == "set",
+            "Use a positive quantity or set zero to remove a line.",
         )
         if mode == "restore":
             check(not dish_id and quantity == 1, "Use just order_id to restore a cart.")
@@ -387,6 +575,16 @@ def add_to_cart(
             else:
                 c.pop(dish_id, None)
         result = cart(s)
+        if mode != "replace":
+            enforce_limits(result, s.get("limits", {}))
+        if s.get("group") and s["group"]["expires"] <= time.time():
+            s.pop("group")
+        if s.get("group") and any(
+            s["cart"].get(k, 0) < v for k, v in shared_quantities(s).items()
+        ):
+            raise ValueError(
+                "A guest owns those portions. Close the group to edit their items."
+            )
         check(
             len({i.restaurant_id for i in result.items}) <= 1,
             "Choose one restaurant per order.",
@@ -405,6 +603,64 @@ def add_to_cart(
     return run(edit)
 
 
+def shared_quantities(s):
+    from collections import Counter
+
+    total = Counter()
+    for member in s.get("group", {}).get("members", {}).values():
+        total.update(member["items"])
+    return total
+
+
+@mcp.tool()
+def clear_cart() -> Result:
+    """Clear the current user's entire basket, close invitations and invalidate approval."""
+
+    def clear(s):
+        s["cart"] = {}
+        for key in ("group", "pending", "preview", "limits", "options"):
+            s.pop(key, None)
+        return cart(s)
+
+    return run(clear)
+
+
+@mcp.tool()
+def update_cart(dish_id: str, quantity: Annotated[int, Field(ge=0, le=99)]) -> Result:
+    """Set portion count on a cart line. Zero removes the line."""
+    return add_to_cart(dish_id, quantity, mode="set")
+
+
+@mcp.tool()
+def remove_from_cart(dish_id: str) -> Result:
+    """Remove a dish from your basket."""
+    return update_cart(dish_id, 0)
+
+
+@mcp.tool()
+def get_profile() -> Result:
+    """Read your saved delivery, budget, diet, spice and allergen preferences."""
+    return Result(profile=Profile(**read_state()["profile"]))
+
+
+@mcp.tool()
+def get_favourites() -> Result:
+    """List your saved restaurant IDs."""
+    return Result(favourites=read_state().get("saved", []))
+
+
+@mcp.tool()
+def get_order_history() -> Result:
+    """List your order IDs newest first. Use track_order for item details."""
+    return Result(order_ids=list(reversed(read_state()["orders"])))
+
+
+@mcp.tool()
+def reorder(order_id: str) -> Result:
+    """Restore an eligible past order to an empty cart at current prices. Never submits it."""
+    return add_to_cart(mode="restore", order_id=order_id)
+
+
 def checkout_mode():
     return os.getenv("CHECKOUT_MODE", "demo")
 
@@ -416,6 +672,7 @@ def preview_order() -> Result:
     def preview(s):
         r = cart(s)
         check(r.items, "Cart empty.")
+        enforce_limits(r, s.get("limits", {}))
         r.confirmation_limit = min(
             2000, s["profile"]["budget"], s.get("limits", {}).get("budget", 2000)
         )
@@ -424,17 +681,21 @@ def preview_order() -> Result:
         r.checkout = checkout_mode()
         check(r.checkout in ("demo", "stripe_test"), "Checkout unavailable.")
         r.expires_at = time.time() + 300
-        s["preview"] = r.model_dump()
+        s["preview"] = dict(
+            r.model_dump(), owner=identity.get(), profile_snapshot=dict(s["profile"])
+        )
         s.pop("pending", None)
         return r
 
-    return run(preview)
+    return run(preview, check_participants=True)
 
 
 def cart_for_confirmation(s, confirmation_id):
     p = s.get("preview")
     check(
         p
+        and p.get("owner") == identity.get()
+        and p.get("profile_snapshot") == s["profile"]
         and p["confirmation_id"] == confirmation_id
         and p["expires_at"] > time.time()
         and p.get("checkout") == checkout_mode(),
@@ -446,11 +707,13 @@ def cart_for_confirmation(s, confirmation_id):
         "Add a delivery address before checkout.",
     )
     r = cart(s)
+    enforce_limits(r, s.get("limits", {}))
     check(
-        r.model_dump()["items"] == p["items"]
+        r.cart_version == p.get("cart_version")
+        and r.model_dump()["items"] == p["items"]
         and r.total == p["total"]
         and r.address == p["address"],
-        "Cart changed.",
+        "Cart changed. Request a new preview.",
     )
     return p, r
 
@@ -458,7 +721,9 @@ def cart_for_confirmation(s, confirmation_id):
 def commit_order(s, r):
     r.order_id = secrets.token_hex(10)
     r.status = "PLACED"
-    s["orders"][r.order_id] = dict(r.model_dump(), created=time.time())
+    now = time.time()
+    r.timeline = [Event(status="PLACED", at=now)]
+    s["orders"][r.order_id] = dict(r.model_dump(), created=now)
     s["cart"] = {}
     for key in ("group", "limits", "options", "preview", "pending"):
         s.pop(key, None)
@@ -467,14 +732,16 @@ def commit_order(s, r):
 
 @mcp.tool()
 def place_order(confirmation_id: str, extra_confirmed: bool = False) -> Result:
-    """Only after explicit approval. For expensive orders ask twice. Test checkout requires payment verification on the site."""
+    """Only after explicit approval. First omit extra_confirmed. If challenged ask again and only then send extra_confirmed=true with the same ID. Test checkout requires payment verification on the site."""
 
     def place(s):
         p, r = cart_for_confirmation(s, confirmation_id)
         if p["requires_extra_confirmation"] and not (
             p.get("asked") and extra_confirmed
         ):
-            p["asked"] = True
+            # Only an ordinary first approval arms the distinct second operation.
+            if not extra_confirmed:
+                p["asked"] = True
             return Result(**p)
         if p["checkout"] == "stripe_test":
             p["approved"] = True
@@ -483,24 +750,28 @@ def place_order(confirmation_id: str, extra_confirmed: bool = False) -> Result:
         r.payment_status = "demo"
         return commit_order(s, r)
 
-    return run(place)
+    return run(place, check_participants=True)
 
 
 def status(s, oid, cancel=False):
     orders = s["orders"]
     o = orders.get(oid or next(reversed(orders), None))
     check(o, "No matching order.")
+    stages = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"]
+    now = time.time()
+    end = o.get("cancelled_at", o["created"] if o["status"] == "CANCELLED" else now)
+    index = max(0, min(4, int((end - o["created"]) / 60)))
     if o["status"] != "CANCELLED":
-        o["status"] = [
-            "PLACED",
-            "ACCEPTED",
-            "PREPARING",
-            "OUT_FOR_DELIVERY",
-            "DELIVERED",
-        ][max(0, min(4, int((time.time() - o["created"]) / 60)))]
+        o["status"] = stages[index]
     if cancel:
         check(o["status"] in ("PLACED", "ACCEPTED"), "Cancellation window closed.")
-        o["status"] = "CANCELLED"
+        o.update(status="CANCELLED", cancelled_at=now)
+    o["timeline"] = [
+        dict(status=st, at=o["created"] + i * 60)
+        for i, st in enumerate(stages[: index + 1])
+    ]
+    if o["status"] == "CANCELLED":
+        o["timeline"].append(dict(status="CANCELLED", at=o.get("cancelled_at", end)))
     return Result(**o)
 
 
@@ -520,6 +791,16 @@ def cancel_order(order_id: str) -> Result:
 tools = {
     f.__name__: f
     for f in [
+        search_dishes,
+        get_restaurant,
+        get_dish,
+        get_profile,
+        get_order_history,
+        reorder,
+        get_favourites,
+        update_cart,
+        remove_from_cart,
+        clear_cart,
         search_restaurants,
         get_menu,
         add_to_cart,

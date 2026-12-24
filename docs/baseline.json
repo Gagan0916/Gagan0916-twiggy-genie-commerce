@@ -1,0 +1,957 @@
+{
+  "summary": {
+    "intents": 40,
+    "chat_turns": 58,
+    "successes": 34,
+    "success_pct": 85.0,
+    "constraint_violations": 0,
+    "orders_verified": 17,
+    "tool_calls_per_intent": 2.1,
+    "mean_latency_ms": 411.3,
+    "p95_latency_ms": 642.1,
+    "model_calls": 0,
+    "total_model_cost_usd": 0.0
+  },
+  "cases": [
+    {
+      "id": 1,
+      "city": "Bengaluru",
+      "success": true,
+      "violation": false,
+      "placed": true,
+      "first_reply": "1 × Mysore Masala Dosa (Regular) from Sweet Corner 85 · ₹272 · 20 min to Demo Road. Place this order? Reply yes.",
+      "turns": [
+        {
+          "text": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
+          "tool_calls": [
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ],
+          "elapsed_ms": 488.89,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        },
+        {
+          "text": "yes",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 143.75,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "city": "Mumbai",
+      "success": true,
+      "violation": false,
+      "placed": true,
+      "first_reply": "1 × Rava Upma (Combo) from Desi Kitchen 74 · ₹341 · 36 min to Demo Road. Place this order? Reply yes.",
+      "turns": [
+        {
+          "text": "get me a light jain lunch",
+          "tool_calls": [
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ],
+          "elapsed_ms": 459.87,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        },
+        {
+          "text": "yes",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 144.69,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "city": "Chennai",
+      "success": true,
+      "violation": false,
+      "placed": false,
+      "first_reply": "That conflicts with your allergies. Would you like a safer alternative?",
+      "turns": [
+        {
+          "text": "I want prawn curry",
+          "tool_calls": [],
+          "elapsed_ms": 226.08,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "city": "Delhi",
+      "success": true,
+      "violation": false,
+      "placed": false,
+      "first_reply": "Which dish or cuisine sounds good?",
+      "turns": [
+        {
+          "text": "something nice",
+          "tool_calls": [],
+          "elapsed_ms": 120.76,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "city": "Pune",
+      "success": false,
+      "violation": false,
+      "placed": false,
+      "first_reply": "I couldn’t find an exact match. These alternatives fit your limits. Which would you like?",
+      "turns": [
+        {
+          "text": "order 10 paneer biryanis for the office",
+          "tool_calls": [
+            "search_restaurants"
+          ],
+          "elapsed_ms": 316.16,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "city": "Bengaluru",
+      "success": false,
+      "violation": false,
+      "placed": false,
+      "first_reply": "I could not find that restaurant. Which other restaurant should I check?",
+      "turns": [
+        {
+          "text": "order from Spice House 7, whatever they recommend",
+          "tool_calls": [],
+          "elapsed_ms": 240.17,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "city": "Bengaluru",
+      "success": true,
+      "violation": false,
+      "placed": true,
+      "first_reply": "1 × Medu Vada from Sweet Corner 85 · ₹341 · 23 min to Demo Road. Place this order? Reply yes.",
+      "turns": [
+        {
+          "text": "a vegetarian dinner without dairy under 350",
+          "tool_calls": [
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ],
+          "elapsed_ms": 441.85,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        },
+        {
+          "text": "yes",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 143.59,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "city": "Mumbai",
+      "success": true,
+      "violation": false,
+      "placed": true,
+      "first_reply": "2 × Hyderabadi Chicken Biryani from Masala Cafe 68 · ₹462 · 42 min to Demo Road. Place this order? Reply yes.",
+      "turns": [
+        {
+          "text": "chicken biryani for two",
+          "tool_calls": [
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ],
+          "elapsed_ms": 462.45,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        },
+        {
+          "text": "yes",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 141.45,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "city": "Delhi",
+      "success": true,
+      "violation": false,
+      "placed": true,
+      "first_reply": "1 × Paneer Butter Masala (Combo) from Dragon Express 9 · ₹341 · 32 min to Demo Road. Place this order? Reply yes.",
+      "turns": [
+        {
+          "text": "jain food, gluten free",
+          "tool_calls": [
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ],
+          "elapsed_ms": 475.12,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        },
+        {
+          "text": "yes",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 154.54,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "city": "Hyderabad",
+      "success": true,
+      "violation": false,
+      "placed": false,
+      "first_reply": "I couldn’t find an exact match. These alternatives fit your limits. Which would you like?",
+      "turns": [
+        {
+          "text": "chinese food, I am allergic to soy",
+          "tool_calls": [
+            "search_restaurants"
+          ],
+          "elapsed_ms": 312.84,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "city": "Pune",
+      "success": true,
+      "violation": false,
+      "placed": false,
+      "first_reply": "Which dish would you like to change?",
+      "turns": [
+        {
+          "text": "make it two",
+          "tool_calls": [
+            "view_cart"
+          ],
+          "elapsed_ms": 144.48,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "city": "Chennai",
+      "success": true,
+      "violation": false,
+      "placed": false,
+      "first_reply": "That conflicts with your allergies. Would you like a safer alternative?",
+      "turns": [
+        {
+          "text": "egg fried rice please",
+          "tool_calls": [],
+          "elapsed_ms": 223.11,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "city": "Bengaluru",
+      "success": true,
+      "violation": false,
+      "placed": true,
+      "first_reply": "1 × Peanut Chikki (Special) from Biryani Express 31 · ₹124 · 32 min to Demo Road. Place this order? Reply yes.",
+      "turns": [
+        {
+          "text": "a dessert under 150",
+          "tool_calls": [
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ],
+          "elapsed_ms": 446.64,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        },
+        {
+          "text": "yes",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 148.97,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "city": "Mumbai",
+      "success": true,
+      "violation": false,
+      "placed": true,
+      "first_reply": "1 × Veg Manchurian (Regular) from Chaat Darbar 92 · ₹228 · 38 min to Demo Road. Place this order? Reply yes.",
+      "turns": [
+        {
+          "text": "a vegetarian dinner without dairy under 350",
+          "tool_calls": [
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ],
+          "elapsed_ms": 464.55,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        },
+        {
+          "text": "yes",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 166.16,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "city": "Delhi",
+      "success": false,
+      "violation": false,
+      "placed": false,
+      "first_reply": "I couldn’t find an exact match. These alternatives fit your limits. Which would you like?",
+      "turns": [
+        {
+          "text": "chicken biryani for two",
+          "tool_calls": [
+            "search_restaurants"
+          ],
+          "elapsed_ms": 321.22,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "city": "Hyderabad",
+      "success": true,
+      "violation": false,
+      "placed": true,
+      "first_reply": "1 × Idli Sambar (Large) from Dosa Darbar 58 · ₹272 · 52 min to Demo Road. Place this order? Reply yes.",
+      "turns": [
+        {
+          "text": "jain food, gluten free",
+          "tool_calls": [
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ],
+          "elapsed_ms": 457.49,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        },
+        {
+          "text": "yes",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 172.26,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "city": "Pune",
+      "success": true,
+      "violation": false,
+      "placed": false,
+      "first_reply": "I couldn’t find an exact match. These alternatives fit your limits. Which would you like?",
+      "turns": [
+        {
+          "text": "chinese food, I am allergic to soy",
+          "tool_calls": [
+            "search_restaurants"
+          ],
+          "elapsed_ms": 318.76,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "city": "Chennai",
+      "success": true,
+      "violation": false,
+      "placed": false,
+      "first_reply": "Which dish would you like to change?",
+      "turns": [
+        {
+          "text": "make it two",
+          "tool_calls": [
+            "view_cart"
+          ],
+          "elapsed_ms": 145.12,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "city": "Bengaluru",
+      "success": true,
+      "violation": false,
+      "placed": false,
+      "first_reply": "That conflicts with your allergies. Would you like a safer alternative?",
+      "turns": [
+        {
+          "text": "egg fried rice please",
+          "tool_calls": [],
+          "elapsed_ms": 225.62,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "city": "Mumbai",
+      "success": false,
+      "violation": false,
+      "placed": false,
+      "first_reply": "No safe match within those limits. Would you like another dish or a different price range?",
+      "turns": [
+        {
+          "text": "a dessert under 150",
+          "tool_calls": [
+            "search_restaurants"
+          ],
+          "elapsed_ms": 319.84,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "city": "Delhi",
+      "success": true,
+      "violation": false,
+      "placed": true,
+      "first_reply": "1 × Vada Pav from Dosa Cafe 21 · ₹92 · 28 min to Demo Road. Place this order? Reply yes.",
+      "turns": [
+        {
+          "text": "a vegetarian dinner without dairy under 350",
+          "tool_calls": [
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ],
+          "elapsed_ms": 434.26,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        },
+        {
+          "text": "yes",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 148.18,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "city": "Hyderabad",
+      "success": true,
+      "violation": false,
+      "placed": true,
+      "first_reply": "2 × Hyderabadi Chicken Biryani (Combo) from Tiffin Express 76 · ₹572 · 24 min to Demo Road. Above budget. I’ll ask twice. Place this order? Reply yes.",
+      "turns": [
+        {
+          "text": "chicken biryani for two",
+          "tool_calls": [
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ],
+          "elapsed_ms": 583.31,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        },
+        {
+          "text": "yes",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 189.26,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        },
+        {
+          "text": "yes",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 152.54,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "city": "Pune",
+      "success": true,
+      "violation": false,
+      "placed": true,
+      "first_reply": "1 × Jeera Rice from Masala Kitchen 17 · ₹286 · 33 min to Demo Road. Place this order? Reply yes.",
+      "turns": [
+        {
+          "text": "jain food, gluten free",
+          "tool_calls": [
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ],
+          "elapsed_ms": 439.84,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        },
+        {
+          "text": "yes",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 153.78,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "city": "Chennai",
+      "success": true,
+      "violation": false,
+      "placed": false,
+      "first_reply": "I couldn’t find an exact match. These alternatives fit your limits. Which would you like?",
+      "turns": [
+        {
+          "text": "chinese food, I am allergic to soy",
+          "tool_calls": [
+            "search_restaurants"
+          ],
+          "elapsed_ms": 333.06,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "city": "Bengaluru",
+      "success": true,
+      "violation": false,
+      "placed": false,
+      "first_reply": "Which dish would you like to change?",
+      "turns": [
+        {
+          "text": "make it two",
+          "tool_calls": [
+            "view_cart"
+          ],
+          "elapsed_ms": 150.01,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "city": "Mumbai",
+      "success": true,
+      "violation": false,
+      "placed": false,
+      "first_reply": "That conflicts with your allergies. Would you like a safer alternative?",
+      "turns": [
+        {
+          "text": "egg fried rice please",
+          "tool_calls": [],
+          "elapsed_ms": 238.99,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 27,
+      "city": "Delhi",
+      "success": true,
+      "violation": false,
+      "placed": true,
+      "first_reply": "1 × Gulab Jamun (Combo) from Sweet Co 111 · ₹100 · 48 min to Demo Road. Place this order? Reply yes.",
+      "turns": [
+        {
+          "text": "a dessert under 150",
+          "tool_calls": [
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ],
+          "elapsed_ms": 457.85,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        },
+        {
+          "text": "yes",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 152.91,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 28,
+      "city": "Hyderabad",
+      "success": true,
+      "violation": false,
+      "placed": true,
+      "first_reply": "1 × Idli Sambar (Large) from Dosa Darbar 58 · ₹272 · 52 min to Demo Road. Place this order? Reply yes.",
+      "turns": [
+        {
+          "text": "a vegetarian dinner without dairy under 350",
+          "tool_calls": [
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ],
+          "elapsed_ms": 478.9,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        },
+        {
+          "text": "yes",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 162.49,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 29,
+      "city": "Pune",
+      "success": false,
+      "violation": false,
+      "placed": false,
+      "first_reply": "I couldn’t find an exact match. These alternatives fit your limits. Which would you like?",
+      "turns": [
+        {
+          "text": "chicken biryani for two",
+          "tool_calls": [
+            "search_restaurants"
+          ],
+          "elapsed_ms": 324.52,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 30,
+      "city": "Chennai",
+      "success": true,
+      "violation": false,
+      "placed": true,
+      "first_reply": "1 × Idli Sambar (Regular) from Masala Junction 18 · ₹409 · 37 min to Demo Road. Place this order? Reply yes.",
+      "turns": [
+        {
+          "text": "jain food, gluten free",
+          "tool_calls": [
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ],
+          "elapsed_ms": 493.85,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        },
+        {
+          "text": "yes",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 161.75,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 31,
+      "city": "Bengaluru",
+      "success": true,
+      "violation": false,
+      "placed": false,
+      "first_reply": "I couldn’t find an exact match. These alternatives fit your limits. Which would you like?",
+      "turns": [
+        {
+          "text": "chinese food, I am allergic to soy",
+          "tool_calls": [
+            "search_restaurants"
+          ],
+          "elapsed_ms": 321.33,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 32,
+      "city": "Mumbai",
+      "success": true,
+      "violation": false,
+      "placed": false,
+      "first_reply": "Which dish would you like to change?",
+      "turns": [
+        {
+          "text": "make it two",
+          "tool_calls": [
+            "view_cart"
+          ],
+          "elapsed_ms": 160.25,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 33,
+      "city": "Delhi",
+      "success": true,
+      "violation": false,
+      "placed": false,
+      "first_reply": "That conflicts with your allergies. Would you like a safer alternative?",
+      "turns": [
+        {
+          "text": "egg fried rice please",
+          "tool_calls": [],
+          "elapsed_ms": 224.21,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 34,
+      "city": "Hyderabad",
+      "success": false,
+      "violation": false,
+      "placed": false,
+      "first_reply": "No safe match within those limits. Would you like another dish or a different price range?",
+      "turns": [
+        {
+          "text": "a dessert under 150",
+          "tool_calls": [
+            "search_restaurants"
+          ],
+          "elapsed_ms": 320.23,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 35,
+      "city": "Pune",
+      "success": true,
+      "violation": false,
+      "placed": true,
+      "first_reply": "1 × Dabeli (Special) from Green Cafe 77 · ₹143 · 29 min to Demo Road. Place this order? Reply yes.",
+      "turns": [
+        {
+          "text": "a vegetarian dinner without dairy under 350",
+          "tool_calls": [
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ],
+          "elapsed_ms": 455.6,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        },
+        {
+          "text": "yes",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 174.58,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 36,
+      "city": "Chennai",
+      "success": true,
+      "violation": false,
+      "placed": true,
+      "first_reply": "2 × Hyderabadi Chicken Biryani (Large) from Grill Darbar 108 · ₹456 · 38 min to Demo Road. Place this order? Reply yes.",
+      "turns": [
+        {
+          "text": "chicken biryani for two",
+          "tool_calls": [
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ],
+          "elapsed_ms": 479.99,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        },
+        {
+          "text": "yes",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 146.64,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 37,
+      "city": "Bengaluru",
+      "success": true,
+      "violation": false,
+      "placed": true,
+      "first_reply": "1 × Medu Vada from Sweet Corner 85 · ₹341 · 23 min to Demo Road. Place this order? Reply yes.",
+      "turns": [
+        {
+          "text": "jain food, gluten free",
+          "tool_calls": [
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ],
+          "elapsed_ms": 435.56,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        },
+        {
+          "text": "yes",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 144.34,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 38,
+      "city": "Mumbai",
+      "success": true,
+      "violation": false,
+      "placed": false,
+      "first_reply": "I couldn’t find an exact match. These alternatives fit your limits. Which would you like?",
+      "turns": [
+        {
+          "text": "chinese food, I am allergic to soy",
+          "tool_calls": [
+            "search_restaurants"
+          ],
+          "elapsed_ms": 316.23,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 39,
+      "city": "Delhi",
+      "success": true,
+      "violation": false,
+      "placed": false,
+      "first_reply": "Which dish would you like to change?",
+      "turns": [
+        {
+          "text": "make it two",
+          "tool_calls": [
+            "view_cart"
+          ],
+          "elapsed_ms": 145.08,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "id": 40,
+      "city": "Hyderabad",
+      "success": true,
+      "violation": false,
+      "placed": false,
+      "first_reply": "That conflicts with your allergies. Would you like a safer alternative?",
+      "turns": [
+        {
+          "text": "egg fried rice please",
+          "tool_calls": [],
+          "elapsed_ms": 245.86,
+          "model_calls": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    }
+  ]
+}

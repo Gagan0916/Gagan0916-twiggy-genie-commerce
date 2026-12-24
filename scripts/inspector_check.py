@@ -91,10 +91,10 @@ def verify(base):
         owner = account()
         connect(owner)
         listing = invoke("tools/list")["tools"]
-        assert len(listing) == 8 and all(
+        assert len(listing) == 18 and all(
             t["inputSchema"] and t["outputSchema"] for t in listing
         )
-        print("Inspector found eight tools with both schemas.")
+        print("Inspector found 18 tools with both schemas.")
         matches = call(
             "search_restaurants", query="Mysore Masala Dosa", veg=True, min_rating=4
         )

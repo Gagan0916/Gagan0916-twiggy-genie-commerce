@@ -20,6 +20,8 @@ class Storefront(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         env = patch.dict(
             os.environ,
+            APP_ENV="test",
+            DATABASE_URL="",
             DATABASE=tmp.name + "/test.db",
             CHECKOUT_MODE="demo",
             STRIPE_SECRET_KEY="sk_test_fixture",

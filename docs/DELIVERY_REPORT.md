@@ -1,0 +1,99 @@
+# Twiggy Genie · Round 2 delivery
+
+Work is isolated on `dev/round2-genie`, based on `6ca8793`. This package is a working local competition build. No changes were pushed to GitHub, Vercel, Render or a managed database. Use the bundled code for the upgraded behavior. The public release still lists eight tools. No paid infrastructure or real purchases were created.
+
+## Findings and repairs
+
+| Original observation | Change | Evidence |
+|---|---|---|
+| A restaurant name could turn unrelated desserts into biryani search hits | Dish names and venue hits have separate paths. Search supports filters, partial names, common misspellings and suggestions | [Browser checks](../scripts/round2_check.py), [HTTP regressions](../tests/test_round2.py) |
+| Identical high-value requests could satisfy two approvals | Bind the confirmation to a version, profile and snapshot. Require different approval stages and atomically consume the digest | Six simultaneous submissions gave one order per database. Repeated “yes” and repeated true flags fail to complete both stages |
+| Spoken price ceilings could be lost on quantity edits | Apply conversation limits before committing additions, changes, preview and placement | Hard-cap, allergy and swap tests |
+| Missing saved addresses, transcript and preference reset | Address book, personal details, history, preference editor and forget control | Profile, restart, memory and refreshed conversation checks |
+| Group links only added portions | Authenticated own-line edits, public aliases, individual bills and shared totals with host review | Two-browser group run |
+| Static catalogue had no integrity gate. Deployment storage depended on an ephemeral disk | Exact file hashes and shape checks, repeatable seed, versioned SQL migration, PostgreSQL pooling and explicit production mode | SQLite and PostgreSQL integration checks with restarts |
+| Auth screen interrupted browsing. Limited mobile navigation and product actions | Direct guest home, alternate animated login at /#login, data-backed shelves, cart steppers, sticky mobile controls and split chat | Eight responsive widths. Desktop and mobile lab performance 100 and 99 after load-layout fix |
+| Older evaluation had only a combined violation count | Separate safety metrics, provider usage, per-turn checks, JSON and Markdown reports | [Before](baseline.json), [after](evaluation.json) and [comparable localhost run](evaluation-http.json) |
+
+## Results and scope
+
+The existing frontend, FastAPI and MCP SDK were retained. The server resolves identity, retrieves verified catalogue data and validates mutations once for REST, MCP and Genie. A transactional SQL layer persists account aggregates and relational records. Chat streams tool activity and word chunks. The order simulator uses a durable schedule and authenticated SSE. [Architecture and coordinates](../ARCHITECTURE.md).
+
+- **70/70 local tests passed** versus 24/24 before the upgrade. The added 46 cover the requested hidden-test scenarios. SDK, Inspector, Chromium, mocked voice and Stripe test flows, SQLite, disposable PostgreSQL and Docker smoke checks passed.
+- **34/40 strict tasks passed in both releases**. There were zero observed dietary, allergen, stated-budget and unauthorized-order violations. Seventeen simulated orders were checked against persisted data. Calls per intent rose from 2.10 to 2.95 with preference reads. The comparable local HTTP mean fell from 411.3 to 242.9 ms, including a shorter streaming delay. The in-process test run measured 533.7 ms while other checks ran. Offline inference cost was $0. [Failure breakdown](failure-analysis.md).
+- The exact public ₹500 request on Render and Vercel initialized the SDK and listed eight typed tools. All eight were called on Render. Local Python SDK and Inspector discovered the branch's 18 schemas and ran the mandatory workflow, including double approval, tracking and cancellation. [Setup](MCP_SETUP.md) and [observed results](verification.md).
+- [Requirement matrix](REQUIREMENTS_CHECKLIST.md) · [Baseline audit](BASELINE_AUDIT.md) · [Walkthrough and 10 technical answers](../WALKTHROUGH.md).
+
+## Use and release
+
+Follow the [local setup](../README.md) with a fresh development database. Use `python evaluate.py --local` for an isolated evaluation. For an approved release, review the [deployment, backup and rollback guide](../DEPLOYMENT.md). Backend settings are documented there and in [.env.example](../.env.example). Use APP_ENV=production with a private PostgreSQL DATABASE_URL and CHECKOUT_MODE=demo on Render. Point all three Vercel rewrites at the selected backend and verify MCP directly over HTTPS.
+
+## Screenshots
+
+[Desktop store](storefront.png) · [Mobile store](mobile.png) · [Genie trace](genie.png) · [Cart review](review.png) · [Mobile checkout](cart.png) · [Shared order](group.png)
+
+## Remaining limitations
+
+The 38-case target remains unmet. The six misses require absent items or an unavailable restaurant, and no substitutes were silently approved. Hidden competition tests and score are unknown. There was no live LLM, managed database migration, external payment, physical voice, Claude Desktop or Cursor verification. No weather data is configured. Browser speech support and microphone access vary. Dietary assurance is limited to catalogue labels. The current data model and single-process coordination require further work for large traffic volumes. The public repository creation time is known but the official unlock time could not be established.
+
+## File inventory
+
+### Created
+
+- `.env.example`
+- `DEPLOYMENT.md`
+- `WALKTHROUGH.md`
+- `dataset.py`
+- `discovery.py`
+- `docs/BASELINE_AUDIT.md`
+- `docs/DELIVERY_REPORT.md`
+- `docs/MCP_SETUP.md`
+- `docs/REQUIREMENTS_CHECKLIST.md`
+- `docs/baseline.json`
+- `docs/cart.png`
+- `docs/evaluation-http.json`
+- `docs/evaluation-http.md`
+- `docs/evaluation.md`
+- `docs/failure-analysis.md`
+- `docs/lighthouse.json`
+- `docs/mobile.png`
+- `docs/official.sha256`
+- `docs/review.png`
+- `docs/verification.md`
+- `migrations/001_commerce.sql`
+- `scripts/persistence_check.py`
+- `scripts/round2_check.py`
+- `scripts/voice_check.py`
+- `seed.py`
+- `static/market.css`
+- `storage.py`
+- `tests/test_round2.py`
+
+### Modified
+
+- `.gitignore`
+- `ARCHITECTURE.md`
+- `Dockerfile`
+- `README.md`
+- `commerce.py`
+- `docs/evaluation.json`
+- `docs/genie.png`
+- `docs/group.png`
+- `docs/storefront.png`
+- `evaluate.py`
+- `genie.py`
+- `groups.py`
+- `index.html`
+- `main.py`
+- `payments.py`
+- `planner.py`
+- `render.yaml`
+- `requirements.txt`
+- `scripts/checkout_check.py`
+- `scripts/inspector_check.py`
+- `scripts/mcp_check.py`
+- `scripts/store_check.py`
+- `static/catalog.js`
+- `static/store.js`
+- `tests/test_guardrails.py`
+- `tests/test_storefront.py`

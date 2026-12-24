@@ -157,4 +157,4 @@ def verify(body: Confirmation):
         state["last_checkout"] = {"ref": ref, "order_id": order.order_id}
         return {"order_id": order.order_id}
 
-    return run(finish)
+    return run(finish, check_participants=True)

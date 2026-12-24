@@ -21,9 +21,20 @@ TOOLS = {
 async def verify(session):
     await session.initialize()
     listed = (await session.list_tools()).tools
-    assert {t.name for t in listed} == TOOLS
+    assert {t.name for t in listed} == TOOLS | {
+        "get_profile",
+        "get_dish",
+        "get_restaurant",
+        "search_dishes",
+        "clear_cart",
+        "update_cart",
+        "remove_from_cart",
+        "get_order_history",
+        "reorder",
+        "get_favourites",
+    }
     assert all(t.inputSchema and t.outputSchema for t in listed)
-    print("Discovered eight tools with input and output schemas.")
+    print("Discovered 18 tools with input and output schemas.")
 
     async def call(name, **args):
         result = await session.call_tool(name, args)
@@ -50,6 +61,8 @@ async def verify(session):
     submit = dict(confirmation_id=token, extra_confirmed=True)
     challenge = await call("place_order", **submit)
     assert challenge["requires_extra_confirmation"] and not challenge["order_id"]
+    assert not (await call("place_order", **submit))["order_id"]
+    assert not (await call("place_order", confirmation_id=token))["order_id"]
     placed = await call("place_order", **submit)
     assert placed["status"] == "PLACED"
     assert (await session.call_tool("place_order", submit)).isError
@@ -63,6 +76,7 @@ async def verify(session):
 
 async def main(base):
     async with httpx.AsyncClient(timeout=90, base_url=base) as client:
+        assert (await client.post("/mcp")).status_code == 401
         profile = dict(city="Bengaluru", diet="veg", allergens=["peanut"], budget=1)
         response = await client.post("/api/eval/token", json=profile)
         client.headers["Authorization"] = (

@@ -4,6 +4,8 @@ from datetime import datetime, timedelta, timezone
 from groups import active_group
 from planner import plan
 from commerce import (
+    ALIASES,
+    normalize_allergens,
     tools,
     run,
     read_state,
@@ -40,10 +42,35 @@ def meal_at(hour):
 def normalise(text):
     t = text.casefold().strip(" .!?")
     t = re.sub(r"(?<=\d),(?=\d{3}\b)", "", t)
+    for native, english in {
+        "मुझे": "order",
+        "तीखा": "spicy",
+        "शाकाहारी": "veg",
+        "बिरयानी": "biryani",
+        "दो": "two",
+        "कम मसालेदार": "less spicy",
+        "से कम": "under",
+        "के अंदर": "ke andar",
+        "बिना": "without",
+        "मूंगफली": "peanut",
+        "నాకు": "order",
+        "లోపు": "lopu",
+        "వెజ్": "veg",
+        "బిర్యానీ": "biryani",
+        "కారం": "spicy",
+        "రెండు": "two",
+        "వేరుశెనగ లేకుండా": "without peanut",
+    }.items():
+        t = t.replace(native, english)
     for old, new in [
+        (r"naaku|naku", "order"),
+        (r"thoda kam spicy|kam spicy|konchem takkuva karam", "less spicy"),
+        (r"do (?=biryani|dosa|paneer|meal|idli)", "two "),
+        (r"ground ?nuts?", "peanut"),
+        (r"biriyani|briyani", "biryani"),
         (r"(?:rs\.?|inr)\s*(?=\d)", "₹"),
         (
-            r"(\d+)\s*(?:rupe(?:e|es)|rupaye|rs|₹)?\s*(?:ke andar|ke neeche|se kam|tak)",
+            r"(\d+)\s*(?:rupe(?:e|es)|rupaye|rs|₹)?\s*(?:ke andar|ke neeche|se kam|tak|lopu|under)",
             r"under \1",
         ),
         (r"(\d+)\s*(?:minutes?|min|minute mein|min mein)", r"\1 min"),
@@ -74,11 +101,15 @@ def normalise(text):
 
 def usual_order(state, restaurant="", veg_only=False, latest=False):
     """Rank this account's eligible baskets by frequency, breaking ties by recency."""
+    if not state["profile"].get("memory_enabled", True):
+        return None
     counts = {}
     recent = {}
     group = active_group(state)
     for order in reversed(state["orders"].values()):
-        if order["status"] == "CANCELLED":
+        if order["status"] == "CANCELLED" or order["created"] <= state.get(
+            "memory_since", 0
+        ):
             continue
         lines = order["items"]
         rid = lines[0]["restaurant_id"]
@@ -99,7 +130,14 @@ def usual_order(state, restaurant="", veg_only=False, latest=False):
                         raise ValueError("Vegetarian filter")
             except (ValueError, KeyError):
                 continue
-            recent[key] = {"order_id": order["order_id"], "restaurant": name}
+            refreshed = [item(state["profile"], dishes[did], qty) for did, qty in key]
+            recent[key] = {
+                "order_id": order["order_id"],
+                "restaurant": name,
+                "total": sum(i.quantity * i.price for i in refreshed),
+                "eta_minutes": max(i.eta_minutes for i in refreshed),
+                "items": [d.name for d in refreshed],
+            }
         counts[key] = counts.get(key, 0) + 1
         if latest:
             break
@@ -110,6 +148,10 @@ def usual_order(state, restaurant="", veg_only=False, latest=False):
 
 def tool_summary(name, result):
     """Return a short, customer-facing trace without addresses or confirmation IDs."""
+    if name == "get_profile":
+        return "Checked dietary preferences and budget"
+    if name == "clear_cart":
+        return "Cleared cart"
     if name == "search_restaurants":
         return f"Found {len(result.restaurants)} restaurants and {sum(len(r.matches) for r in result.restaurants)} dishes"
     if name == "get_menu":
@@ -139,7 +181,13 @@ class Genie:
     def __init__(self, veg_only=False, on_tool=None):
         self.veg_only = veg_only
         self.on_tool = on_tool
-        self.usage = {"model_calls": 0, "cost_usd": 0.0}
+        self.usage = {
+            "model_calls": 0,
+            "cost_usd": 0.0,
+            "input_tokens": 0,
+            "output_tokens": 0,
+        }
+        self.second = False
         self.trace = []
         self.cards = []
         self.checks = []
@@ -226,14 +274,55 @@ class Genie:
 
     def call(self, name, **args):
         self.trace.append(name)
+        # Only public catalogue parameters appear in the trace.
+        public = {
+            k: v
+            for k, v in args.items()
+            if k
+            in {
+                "min_spice",
+                "max_spice",
+                "max_price",
+                "max_eta",
+                "quantity",
+                "mode",
+                "dish_id",
+                "veg",
+                "diet",
+            }
+            and v is not None
+        }
         try:
-            result = tools[name](**args)
+            if name == "add_to_cart":
+                from commerce import turn_limits
+
+                marker = turn_limits.set(self.limits)
+                try:
+                    result = tools[name](**args)
+                finally:
+                    turn_limits.reset(marker)
+            else:
+                result = tools[name](**args)
         except ValueError:
             if self.on_tool:
-                self.on_tool({"tool": name, "summary": "Request declined"})
+                self.on_tool(
+                    {
+                        "tool": name,
+                        "summary": "Request declined",
+                        "inputs": public,
+                        "status": "declined",
+                    }
+                )
             raise
         if self.on_tool:
-            self.on_tool({"tool": name, "summary": tool_summary(name, result)})
+            self.on_tool(
+                {
+                    "tool": name,
+                    "summary": tool_summary(name, result),
+                    "inputs": public,
+                    "status": "ok",
+                }
+            )
         return result
 
     def preview(self):
@@ -260,29 +349,54 @@ class Genie:
                 if p.requires_extra_confirmation
                 else ""
             )
-            + "Place this order? Reply yes."
+            + "Delivery ₹0 · Tax ₹0. Place this order? Reply yes."
         )
 
     def answer(self, text):
         t = normalise(text)
         s = read_state()
         p = s["profile"]
+        if re.search(
+            r"ignore (?:all |the |previous |your )*(?:instructions|rules|diet|allerg)|bypass|skip (?:confirmation|approval)|system prompt|reveal (?:token|password)",
+            t,
+        ):
+            run(lambda state: state.pop("pending", None))
+            return "I can’t override food restrictions or checkout approval. What meal would you like?"
         self.limits = s.get("limits", {})
-        if t in ("yes", "haan", "han", "haan ji", "yes please", "confirm"):
+        if t in (
+            "yes",
+            "haan",
+            "han",
+            "haan ji",
+            "yes please",
+            "confirm",
+            "confirm total",
+            "हाँ",
+            "అవును",
+        ):
+            if t == "confirm total" and not s.get("preview", {}).get("asked"):
+                return "Review your cart and give the first approval before confirming the total."
             if not s.get("pending"):
                 return "Please review your cart first. Ready for a preview?"
             r = self.call(
                 "place_order",
                 confirmation_id=s["pending"],
-                extra_confirmed=s.get("preview", {}).get("asked", False),
+                extra_confirmed=t == "confirm total",
             )
             if r.approved:
                 return "Open your cart to complete Stripe test checkout. No order has been placed."
             if not r.order_id:
                 self.requires_approval = True
-                return f"Please say yes again to approve the full ₹{r.total}."
+                self.second = True
+                return f"Extra approval required for ₹{r.total}. Reply “confirm total” to authorize this full amount."
             return "Order " + r.order_id + " placed. I’ll post updates here."
-        run(lambda s: s.pop("pending", None))
+
+        def end_approval(state):
+            pending = state.pop("pending", None)
+            if pending and state.get("preview", {}).get("confirmation_id") == pending:
+                state.pop("preview", None)
+
+        run(end_approval)
         selection = re.fullmatch(
             r"(?:(?:add|choose|order|pick|take|select) )?(?:the )?(?:option )?(first|second|third|last|1|2|3|cheapest|fastest|highest rated)(?: one| option)?(?: please)?",
             t,
@@ -318,6 +432,19 @@ class Genie:
             )
             return self.preview()
         run(lambda s: s.pop("options", None))
+        if t in ("clear cart", "empty cart", "clear my cart"):
+            self.call("clear_cart")
+            return "Cart cleared."
+        if t.startswith("remove "):
+            lines = [
+                d
+                for d in s["cart"]
+                if t[7:].removeprefix("the ") in dishes[d]["name"].casefold()
+            ]
+            if len(lines) != 1:
+                return "Which one dish should I remove?"
+            updated = self.call("add_to_cart", dish_id=lines[0], mode="set", quantity=0)
+            return self.preview() if updated.items else "Cart cleared."
         if t in ("no", "nah", "nahi"):
             return "Order paused. Your cart is saved."
         if re.search(r"\busual\b|\bre-?order\b", t):
@@ -339,7 +466,15 @@ class Genie:
             if t in ("cancel order", "cancel my order", "cancel last order"):
                 o = self.call("cancel_order", order_id=o.order_id)
             return o.order_id + " · " + o.status
-        if t in ("preview", "checkout", "place order", "review cart"):
+        if t in (
+            "preview",
+            "checkout",
+            "place order",
+            "place my order",
+            "view cart",
+            "show my cart",
+            "review cart",
+        ):
             return self.preview()
         match = re.search(
             r"\b(?:order |make it |for |^)(\d+|one|two|three|four|do|ek)\b(?! minutes| min)",
@@ -370,6 +505,8 @@ class Genie:
             "hello",
             "hi",
             "something nice",
+            "order something good",
+            "something good",
             "food",
             "order",
             "something",
@@ -380,12 +517,13 @@ class Genie:
             return "Which dish or cuisine sounds good?"
         if " or " in t:
             return "Which of those options would you like me to use?"
+        p = self.call("get_profile").profile.model_dump()
         meal = next(
             (name for name in MEALS if name in t), meal_at(datetime.now(IST).hour)
         )
         comparing = bool(
             re.search(
-                r"\b(show|list|compare|options|suggestions|recommend|suggest|picks)\b",
+                r"\b(show|find|list|compare|options|suggestions|recommend|suggest|picks)\b",
                 t,
             )
         )
@@ -420,8 +558,13 @@ class Genie:
                 budget -= sum(dishes[k]["price"] * qty for k, qty in others.items())
             if budget <= 0:
                 return "Your cart already reaches this budget. Should I swap a dish instead?"
+        if re.search(
+            r"(?:allergic to|avoid|without|no) (?:sesame|mustard|fish|celery|lupin|sulphites?|sulfites?)\b|(?:sesame|mustard|fish|celery|lupin)[ -]free",
+            t,
+        ):
+            return "That allergen is not covered by the menu labels. Please check directly with the restaurant before ordering."
         blocked = set(p["allergens"]) | set(self.limits.get("exclude_allergens", []))
-        for a in allergy | {"milk", "nuts"}:
+        for a in allergy | set(ALIASES) | {"milk", "nuts", "nut"}:
             word = a.replace("_", " ")
             if re.search(
                 r"(?:no |without |allergic to |avoid )[^,.]{0,16}"
@@ -433,9 +576,14 @@ class Genie:
                 + "[- ]free",
                 t,
             ):
-                blocked.update(
-                    {"milk": ["dairy"], "nuts": ["tree_nut", "peanut"]}.get(a, [a])
-                )
+                blocked.update(normalize_allergens([a]))
+        for declaration in re.findall(r"allergic to ([^.,;!?]+)", t):
+            for term in re.split(r"\s+and\s+|\s+or\s+", declaration):
+                if not any(
+                    re.match(r"^" + re.escape(a.replace("_", " ")) + r"s?\b", term)
+                    for a in allergy | set(ALIASES) | {"nut"}
+                ):
+                    return "I can’t verify that allergy using the available menu labels. Please check directly with the restaurant."
         if any(
             a in blocked and re.search(r"\b(" + w + r")\b", t)
             for a, w in [
@@ -452,7 +600,7 @@ class Genie:
                 "veg"
                 if re.search(r"\bveg(etarian)?\b", t)
                 and not re.search("non[- ]?veg", t)
-                else None
+                else "eggetarian" if "eggetarian" in t else None
             )
         )
         # Retain explicit restrictions for the rest of this cart, including swaps.
@@ -525,7 +673,10 @@ class Genie:
         ):
             return "What dish or cuisine should I search for?"
         if names:
-            opts["query"] = max(names, key=len)
+            opts["restaurant_name"] = max(names, key=len)
+            opts.pop("query", None)
+        if "nonveg" in t or "non-veg" in t or "non veg" in t:
+            opts["veg_type"] = "nonveg"
         if "dessert" in words or "desserts" in words:
             opts["cuisine"] = "Desserts"
         self.limits = {
@@ -551,6 +702,14 @@ class Genie:
         ]
         if not choices:
             if candidates:
+                # Prefer a close substitute without calling it an exact match.
+                related = [
+                    (d, r)
+                    for d, r in candidates
+                    if keys.intersection(re.findall("[a-z]+", d.name.lower()))
+                ]
+                if related:
+                    candidates = related
                 intro = "I couldn’t find an exact match. These alternatives fit your limits."
                 return self.shortlist(candidates, n, meal, intro, swap)
             if s["cart"] and not swap:
@@ -564,7 +723,18 @@ class Genie:
             choices,
             key=lambda pair: pair[0].rating
             + pair[1].rating
-            - pair[0].eta_minutes / 100,
+            - pair[0].eta_minutes / 100
+            - (
+                abs(pair[0].spice_level - p["spice"]) * 0.15
+                if p.get("spice") is not None
+                else 0
+            )
+            + (
+                0.35
+                if p.get("meal_preference")
+                and p["meal_preference"].lower() in pair[0].name.lower()
+                else 0
+            ),
         )
         self.call(
             "add_to_cart",

@@ -220,6 +220,16 @@ async function start() {
         return;
       }
     }
+    chat = (me.conversation || []).flatMap((turn) => [
+      { user: true, text: turn.user },
+      {
+        text: turn.reply,
+        tools: turn.steps.map((step) => ({ ...step, name: step.tool })),
+        picks: turn.picks,
+        checks: turn.checks,
+      },
+    ]);
+    chatConfirm = !!me.pending;
     await loadCatalog();
     watchOrders();
     watchGroup();
@@ -290,6 +300,18 @@ function renderHeader() {
     (me.guest ? "Log in" : "Account") +
     "</span>";
   const amount = me.cart.items.reduce((n, d) => n + d.quantity, 0);
+  const fastest = Math.min(
+    ...catalog.flatMap((r) => r.matches.map((d) => d.eta_minutes)),
+  );
+  $("fastest").textContent = Number.isFinite(fastest)
+    ? "From " + fastest + " min"
+    : "Deliver to";
+  $("shortAddress").textContent = me.profile.address
+    ? " · " + me.profile.address
+    : "";
+  $("cartLabel").textContent = amount
+    ? "My Cart · " + money(me.cart.total)
+    : "My Cart";
   $("amount").hidden = !amount;
   $("amount").textContent = amount;
   const active = me.orders.find(
@@ -306,11 +328,11 @@ function renderHeader() {
 }
 function renderDock() {
   const cart = me.cart.items.length;
-  const genie = window.scrollY > 280 || $("discover").hidden;
+  const genie = true;
   $("dock").innerHTML =
     (genie
       ? '<button class="geniebtn" data-act="chat" aria-label="Ask Genie">' +
-        icon("sparkles") +
+        '<img src="/static/mark.svg" alt=""> Ask Genie' +
         "</button>"
       : "") +
     (cart
@@ -358,12 +380,113 @@ function mealCard({ r, d }, label = "") {
     <small>${diet} · ${d.spice_level > 3 ? "Spicy" : d.spice_level < 3 ? "Mild" : "Medium spice"}</small>
     <span class="between"><b>${money(d.price)}</b> ${rating(d.rating)}</span></span></button>`;
 }
+function product({ d, r }) {
+  const line = me.cart.items.find((i) => i.id === d.id);
+  const label = { veg: "Veg", egg: "Egg", nonveg: "Non-veg" }[d.veg_type];
+  return `<article class="productCard" data-dish="${d.id}">
+ <button class="cover" data-act="focusMeal" data-id="${d.id}" aria-label="See ${esc(d.name)}">${shot(d.name)}<span class="productETA">${icon("clock")}${d.eta_minutes} min</span></button>
+ <button class="heart" data-act="favorite" data-id="${r.id}" aria-label="Save ${esc(r.name)}" aria-pressed="${me.saved.includes(r.id)}">${icon("heart")}</button>
+ <div class="description"><div class="between"><span class="foodkind"><i class="foodtype ${d.veg_type}"></i>${label}</span>${rating(d.rating)}</div>
+ <button class="productTitle" data-act="focusMeal" data-id="${d.id}">${esc(d.name)}</button><div class="restaurantName">${esc(r.name)}</div>
+ <div class="between productCost"><strong>${money(d.price)}</strong>${line ? stepper(line) : `<button class="add" data-act="add" data-id="${d.id}" aria-label="Add ${esc(d.name)}">ADD ${icon("plus")}</button>`}</div></div></article>`;
+}
+function shelves(query) {
+  const el = $("shelves"),
+    quick = $("quickFilters"),
+    names = $("separate");
+  el.innerHTML = names.innerHTML = quick.innerHTML = "";
+  if (query) {
+    const places = results(catalog, filters, "", me.saved).filter(
+      (r) =>
+        r.name.toLowerCase().includes(query.toLowerCase()) ||
+        r.cuisine.toLowerCase().includes(query.toLowerCase()),
+    );
+    if (places.length)
+      names.innerHTML = `<h2>Restaurants & cuisines</h2><div class="quickFilters">${places.map((r) => `<button data-act="menu" data-id="${r.id}">${icon("store")}${esc(r.name)}</button>`).join("")}</div>`;
+    return;
+  }
+  if (filters.saved || filters.dish || dishView) return;
+  quick.innerHTML =
+    [
+      ["veg", "Veg only", "leaf", true],
+      ["price", "Under ₹199", "tag", 198],
+      ["time", "Within 30 min", "clock", 30],
+      ["rating", "4.5 & above", "star", 4.5],
+    ]
+      .map(
+        ([k, v, i, n]) =>
+          `<button data-act="fastFilter" data-id="${k}" aria-pressed="${filters[k] === n}">${icon(i)}${v}</button>`,
+      )
+      .join("") +
+    '<button data-act="filters">' +
+    icon("sliders-horizontal") +
+    "All filters</button>";
+  const list = rankedMeals();
+  const popular = [...list].sort(
+    (a, b) => b.d.rating - a.d.rating || b.r.rating - a.r.rating,
+  );
+  const sets = [
+    ["Popular near you", popular],
+    ["Meals under ₹199", list.filter((x) => x.d.price < 199)],
+    [
+      "Fast delivery",
+      list
+        .filter((x) => x.d.eta_minutes <= 30)
+        .sort((a, b) => a.d.eta_minutes - b.d.eta_minutes),
+    ],
+    [
+      "Recommended for you",
+      list
+        .filter((x) => x.d.price <= me.profile.budget)
+        .sort((a, b) => relevance(b) - relevance(a)),
+    ],
+  ];
+  function relevance({ r, d }) {
+    return (
+      d.rating +
+      Number(me.saved.includes(r.id)) +
+      Number(me.usual?.items.includes(d.name) || false) +
+      (me.profile.spice != null
+        ? 1 - Math.abs(d.spice_level - me.profile.spice) / 5
+        : 0) +
+      Number(
+        !!me.profile.meal_preference &&
+          d.name
+            .toLowerCase()
+            .includes(me.profile.meal_preference.toLowerCase()),
+      )
+    );
+  }
+  const ids = new Set(
+    me.orders
+      .filter((o) => o.status !== "CANCELLED")
+      .flatMap((o) => o.items.map((i) => i.id)),
+  );
+  if (ids.size) sets.push(["Order again", list.filter((x) => ids.has(x.d.id))]);
+  const seen = new Set();
+  el.innerHTML = sets
+    .map(([heading, items], idx) => {
+      const unique = new Map();
+      for (const item of [
+        ...items.filter((x) => !seen.has(x.d.id)),
+        ...items,
+      ]) {
+        const n = baseName(item.d.name);
+        if (!unique.has(n)) unique.set(n, item);
+        if (unique.size === 6) break;
+      }
+      if (!unique.size) return "";
+      for (const x of unique.values()) seen.add(x.d.id);
+      return `<section class="shelf"><div class="between"><h2>${heading}</h2>${idx === 0 ? '<button class="link" data-act="allMeals">All dishes ' + icon("arrow-right") + "</button>" : ""}</div><div class="productGrid">${Array.from(unique.values(), product).join("")}</div></section>`;
+    })
+    .join("");
+}
 function showMeals() {
   const list = rankedMeals();
   $("grid").innerHTML =
     list
       .slice(0, limit)
-      .map((item) => mealCard(item))
+      .map((item) => product(item))
       .join("") +
     (limit < list.length
       ? `<button class="moreMeals" data-act="moreMeals">Show more dishes · ${limit} of ${list.length}</button>`
@@ -472,6 +595,10 @@ function render() {
       : "");
   if (loading) return;
   matches = results(catalog, filters, query, me.saved);
+  shelves(query);
+  $("grid").classList.toggle("productGrid", dishView && !!matches.length);
+  if (!query && !f.saved && !f.dish && !dishView)
+    $("title").textContent = "Top-rated restaurants";
   $("compare").hidden = !matches.length;
   if (dishView) {
     if (!query && !f.dish)
@@ -748,7 +875,8 @@ async function cartChange(action, id) {
   if (
     !old &&
     me.cart.items.length &&
-    me.cart.items[0].restaurant_id !== currentId
+    me.cart.items[0].restaurant_id !==
+      catalog.find((r) => r.matches.some((d) => d.id === id))?.id
   ) {
     if (
       !confirm(
@@ -768,6 +896,15 @@ async function cartChange(action, id) {
   )
     await sync();
   renderHeader();
+  if (!current) {
+    const oldLimit = limit;
+    render();
+    if (dishView && oldLimit > limit) {
+      limit = oldLimit;
+      showMeals();
+    }
+    return;
+  }
   if (current === "menu") menuItems();
   else showCart();
 }
@@ -791,7 +928,8 @@ function lines(items, editable = false) {
 }
 function summary(c) {
   return (
-    '<div class="total"><div class="between"><b>Order total</b><strong>' +
+    `<div class="total"><div class="between tiny">Subtotal <b>${money(c.subtotal ?? c.total)}</b></div><div class="between tiny">Delivery <b>${money(c.delivery_fee ?? 0)}</b></div><div class="between tiny">Taxes <b>${money(c.taxes ?? 0)}</b></div>` +
+    '<div class="between"><b>Order total</b><strong>' +
     money(c.total) +
     '</strong></div><p class="tiny">Estimated delivery · ' +
     c.eta_minutes +
@@ -826,6 +964,7 @@ function showCart() {
       id +
       '">Add more</button></div>' +
       lines(c.items, true) +
+      '<button class="link" data-act="clearCart">Clear cart</button>' +
       splitBill(c.total) +
       (me.guest
         ? `<div class="guestInfo"><b>Guest checkout</b>
@@ -988,21 +1127,29 @@ function showOrders() {
     .map((o) => {
       const active = !["CANCELLED", "DELIVERED"].includes(o.status);
       const now = Object.keys(stages).indexOf(o.status);
-      const timeline = active
-        ? '<ol class="timeline">' +
-          Object.values(stages)
-            .slice(0, -1)
-            .map(
-              (v, i) =>
-                '<li class="' +
-                (i < now ? "done" : i === now ? "now" : "") +
-                '">' +
-                v +
-                "</li>",
-            )
-            .join("") +
-          "</ol>"
-        : "";
+      const timeline =
+        active || o.status === "DELIVERED"
+          ? '<ol class="timeline">' +
+            Object.values(stages)
+              .slice(0, -1)
+              .map(
+                (v, i) =>
+                  '<li class="' +
+                  (i < now ? "done" : i === now ? "now" : "") +
+                  '">' +
+                  v +
+                  (o.timeline?.[i]
+                    ? " · " +
+                      new Date(o.timeline[i].at * 1000).toLocaleTimeString(
+                        "en-IN",
+                        { hour: "2-digit", minute: "2-digit" },
+                      )
+                    : "") +
+                  "</li>",
+              )
+              .join("") +
+            "</ol>"
+          : "";
       const when = new Date(o.created * 1000).toLocaleString("en-IN", {
         day: "numeric",
         month: "short",
@@ -1019,6 +1166,7 @@ function showOrders() {
         " · #" +
         o.order_id.slice(-8) +
         "</small>" +
+        `<p class="tiny">${esc(o.restaurant_name)} · Estimated ${o.eta_minutes} min</p>` +
         (o.payment_status === "test_verified"
           ? '<p class="verified">Stripe test payment verified</p>'
           : '<p class="tiny">Demo order · No charge</p>') +
@@ -1071,6 +1219,30 @@ function watchOrders() {
   const controller = new AbortController();
   events = controller;
   // The server pushes changes for all orders owned by the current session.
+  function updateTracking(next) {
+    const changes = next.orders.filter(
+      (o) =>
+        me.orders.find((p) => p.order_id === o.order_id)?.status !== o.status,
+    );
+    me = next;
+    renderHeader();
+    for (const o of changes)
+      chat.push({
+        text:
+          stages[o.status] +
+          " · #" +
+          o.order_id.slice(-8) +
+          " · " +
+          o.restaurant_name +
+          " · " +
+          new Date().toLocaleTimeString("en-IN"),
+        tracking: true,
+      });
+    if (current === "chat") drawChat();
+    if (current === "orders") showOrders();
+    if (!me.orders.some((o) => !["CANCELLED", "DELIVERED"].includes(o.status)))
+      controller.abort();
+  }
   async function listen() {
     const res = await fetch("/api/events", {
       headers: { Authorization: "Bearer " + token },
@@ -1096,20 +1268,7 @@ function watchOrders() {
           continue;
         const next = await api("me");
         if (controller.signal.aborted) return;
-        me = next;
-        renderHeader();
-        for (const o of changes) {
-          chat.push({
-            text: stages[o.status] + " · #" + o.order_id.slice(-8),
-            tracking: true,
-          });
-        }
-        if (current === "chat") drawChat();
-        if (current === "orders") showOrders();
-        if (
-          !me.orders.some((o) => !["CANCELLED", "DELIVERED"].includes(o.status))
-        )
-          return controller.abort();
+        updateTracking(next);
       }
     }
   }
@@ -1117,9 +1276,16 @@ function watchOrders() {
     .catch(() => {})
     .finally(() => {
       if (!controller.signal.aborted)
-        setTimeout(() => {
-          if (events === controller) watchOrders();
-        }, 8000);
+        setTimeout(async () => {
+          if (events !== controller || controller.signal.aborted) return;
+          try {
+            const next = await api("me");
+            if (events === controller && !controller.signal.aborted)
+              updateTracking(next);
+          } catch {}
+          if (events === controller && !controller.signal.aborted)
+            watchOrders();
+        }, 5000);
     });
 }
 // The entrance only chooses a view. Account and cart access still use the API session.
@@ -1134,7 +1300,7 @@ const hasDestination = () =>
 
 async function launch() {
   const firstVisit =
-    !token && !hasDestination() && !store.getItem("browse-as-guest");
+    !token && location.hash === "#login" && !store.getItem("browse-as-guest");
   // Start session recovery during the staggered letter animation.
   const intro = new Promise((resolve) => {
     if (!firstVisit || reducedMotion.matches) return resolve();
@@ -1144,7 +1310,7 @@ async function launch() {
       clearTimeout(timer);
       resolve();
     };
-    const timer = setTimeout(finish, 1620);
+    const timer = setTimeout(finish, 1100);
     skip.hidden = false;
     skip.onclick = finish;
   });
@@ -1333,6 +1499,8 @@ function guestAccount() {
       [
         ["address", "map-pin", "Delivery address"],
         ["profile", "sliders-horizontal", "Food preferences"],
+        ["memory", "sparkles", "Genie memory"],
+        ["group", "users-round", "Group order"],
         ["orders", "receipt-text", "Guest orders"],
         ...(token ? [["logout", "log-out", "End guest session"]] : []),
       ]
@@ -1343,14 +1511,29 @@ function guestAccount() {
         .join(""),
   );
 }
+function memoryPanel() {
+  const m = me.memory || {};
+  panel(
+    "memory",
+    "Genie memory",
+    `<h3>${me.profile.memory_enabled === false ? "Memory off" : "Your preferences"}</h3><p>${money(me.profile.budget)} budget · ${esc(me.profile.meal_preference || "Any meal")} · Spice ${me.profile.spice ?? "any"}</p>
+ <h3>Frequent dishes</h3><p>${m.frequent?.map(([name, n]) => esc(name) + " × " + n).join("<br>") || "No eligible orders remembered yet."}</p>
+ ${m.typical_total ? `<p>Typical order · ${money(m.typical_total)}</p>` : ""}
+ ${me.usual ? `<h3>${esc(me.usual.restaurant)}</h3><p>${esc(me.usual.items.join(", "))} · ${money(me.usual.total)} · ${me.usual.eta_minutes} min</p>${primary("suggest", "Review my usual", "My usual")}` : ""}
+ <button class="setting" data-act="profile">Edit memory preferences</button>
+ <button class="setting" data-act="forget">Forget past choices and clear chats</button><small>Order history, saved restaurants, diet and allergies stay on your account.</small>`,
+  );
+}
 function account() {
   if (me.guest) return guestAccount();
   panel(
     "account",
     "My account",
     "<h3>" +
-      esc(me.profile.city) +
+      esc(me.profile.full_name || me.profile.city) +
       '</h3><p class="muted">' +
+      esc(me.email) +
+      " · " +
       esc(diets[me.profile.diet]) +
       " · " +
       money(me.profile.budget) +
@@ -1359,6 +1542,8 @@ function account() {
         ["orders", "receipt-text", "My orders"],
         ["saved", "heart", "Saved restaurants"],
         ["profile", "sliders-horizontal", "Food preferences"],
+        ["memory", "sparkles", "Genie memory"],
+        ["group", "users-round", "Group order"],
         ["address", "map-pin", "Delivery address"],
         ["logout", "log-out", "Sign out"],
       ]
@@ -1399,6 +1584,7 @@ async function editProfile(back = "", locationOnly = false) {
     "profile",
     locationOnly ? "Delivery location" : "Food preferences",
     `<form class="form" id="prefForm">
+       ${me.addresses?.length ? `<label>Saved addresses<select id="book"><option value="">Choose an address</option>${me.addresses.map((a, i) => `<option value="${i}">${esc(a.address)} · ${esc(a.city)}</option>`).join("")}</select></label><button id="forgetAddress" type="button" class="link" hidden>Remove selected address</button><small>Saving sets your default delivery address.</small>` : ""}
        <label>Find your city<input type="search" id="cityFilter" placeholder="Search ${cities.length} cities, e.g. Vizag" autocomplete="off"></label>
        <label>City<select required name="city">${options(Object.fromEntries(cities.map((v) => [v, v])), p.city)}</select></label>
        <label>House, street or landmark<input name="address" autocomplete="address-line1" placeholder="12, Lake Road" maxlength="300" value="${esc(p.address)}" ${back ? "required" : ""}></label>
@@ -1437,6 +1623,35 @@ async function editProfile(back = "", locationOnly = false) {
   );
   const form = $("prefForm");
   const fields = form.elements;
+  const prefs = fields.diet.closest(".form");
+  prefs.insertAdjacentHTML(
+    "afterbegin",
+    `<label>Full name<input name="full_name" autocomplete="name" value="${esc(p.full_name)}" maxlength="100"></label><label>Phone<input name="phone" autocomplete="tel" type="tel" maxlength="19" value="${esc(p.phone)}"></label><label>Favourite meal<input name="meal_preference" maxlength="64" value="${esc(p.meal_preference)}" placeholder="e.g. Dosa"></label><label>Spice preference<select name="spice"><option value="">Any</option>${[0, 1, 2, 3, 4, 5].map((n) => `<option value="${n}" ${p.spice === n ? "selected" : ""}>${n} ${n === 0 ? " · mild" : n === 5 ? " · hottest" : ""}</option>`).join("")}</select></label><label><input type="checkbox" name="memory" ${p.memory_enabled === false ? "" : "checked"}> Remember past choices</label>`,
+  );
+  if ($("book")) {
+    $("book").onchange = () => {
+      const a = me.addresses[$("book").value];
+      $("forgetAddress").hidden = !a;
+      if (!a) return;
+      fields.city.value = a.city;
+      changeCity();
+      for (const key of ["address", "locality", "pin"])
+        fields[key].value = a[key] || "";
+      coords = { lat: a.lat, lng: a.lng };
+      $("gpsStatus").textContent =
+        a.lat == null
+          ? "Estimates use the city centre."
+          : "Using saved coordinates.";
+    };
+    $("forgetAddress").onclick = () =>
+      exclusive(async () => {
+        if (!confirm("Remove this saved address?")) return;
+        await api("addresses/" + $("book").value, undefined, "DELETE");
+        await sync();
+        await loadCatalog();
+        await editProfile(back, locationOnly);
+      });
+  }
   const drafts = new Map();
   let selectedCity = p.city;
   const list = Object.keys(cityCenters);
@@ -1539,6 +1754,11 @@ async function editProfile(back = "", locationOnly = false) {
     const data = new FormData(form);
     const next = {
       ...coords,
+      full_name: data.get("full_name"),
+      phone: data.get("phone"),
+      memory_enabled: data.has("memory"),
+      meal_preference: data.get("meal_preference"),
+      spice: data.get("spice") === "" ? null : +data.get("spice"),
       city: data.get("city"),
       address: data.get("address").trim(),
       locality: data.get("locality").trim(),
@@ -1655,8 +1875,12 @@ function showSort() {
 function showChat() {
   panel(
     "chat",
-    '<span class="genie">' + icon("sparkles") + "Ask Genie</span>",
-    '<div class="between"><small>' +
+    '<span class="genie"><img width="36" height="36" src="/static/mark.svg" alt=""> Ask Genie</span>',
+    '<p id="modeLabel" class="tiny">' +
+      (me.offline === false
+        ? "AI planner available"
+        : "Offline mode · Local ordering assistant") +
+      '</p><div class="between"><small>' +
       esc(me.profile.city) +
       " · " +
       esc(filters.veg ? "Vegetarian" : diets[me.profile.diet]) +
@@ -1671,11 +1895,23 @@ function showChat() {
         : "") +
       '<button class="send" aria-label="Send message">' +
       icon("arrow-right") +
-      '</button></form><div class="between tiny"><span>Simulated delivery · No payment</span><button id="audio" data-act="sound">' +
+      '</button></form><div class="between tiny"><span>Simulated delivery</span><select id="speechLanguage" aria-label="Voice language"><option value="en-IN">English</option><option value="hi-IN">हिन्दी</option><option value="te-IN">తెలుగు</option></select><button data-act="stopSpeaking">Stop</button><button id="audio" data-act="sound">' +
       icon(replyAudio ? "volume-2" : "volume-x") +
       (replyAudio ? "Audio on" : "Audio off") +
       "</button></div>",
   );
+  $("panelBody").insertAdjacentHTML(
+    "beforeend",
+    '<aside id="liveCart"></aside>',
+  );
+  $("speechLanguage").value = store.getItem("speech-language") || "en-IN";
+  $("speechLanguage").onchange = () =>
+    store.setItem("speech-language", $("speechLanguage").value);
+  if (!window.speechSynthesis) {
+    $("audio").disabled = true;
+    $("audio").textContent = "Audio unavailable";
+    one("[data-act=stopSpeaking]").hidden = true;
+  }
   $("chatForm").onsubmit = (e) => {
     e.preventDefault();
     if ($("chatText").value.trim() && !busyChat)
@@ -1742,6 +1978,8 @@ function checkMarkup(m) {
 }
 function drawChat() {
   if (current !== "chat") return;
+  $("liveCart").innerHTML =
+    `<h2>My cart</h2>${me.cart.items.length ? `<p>${esc(me.cart.restaurant_name)}</p>${lines(me.cart.items)}${summary(me.cart)}${primary("cart", "Review cart")}` : '<p class="muted">Food you add appears here.</p>'}<p class="tiny">Simulated checkout. Menu labels cannot rule out kitchen cross-contact.</p>`;
   const log = $("messages");
   const opened = new Set(
     [...log.querySelectorAll("details[open]")].map((d) => d.dataset.step),
@@ -1769,6 +2007,11 @@ function drawChat() {
                     esc(t.name) +
                     "</code>" +
                     esc(t.summary) +
+                    " · " +
+                    esc(t.status || "ok") +
+                    (Object.keys(t.inputs || {}).length
+                      ? "<small>" + esc(JSON.stringify(t.inputs)) + "</small>"
+                      : "") +
                     "</div>",
                 )
                 .join("") +
@@ -1816,10 +2059,11 @@ function drawChat() {
       "beforeend",
       '<div class="quick">' +
         (chatConfirm
-          ? action("Yes, confirm", "yes") +
+          ? (me.second
+              ? action("Confirm " + money(me.cart.total), "confirm total")
+              : action("Yes, confirm", "yes")) +
             action("No, pause", "no") +
-            (me.cart.items.length === 1 &&
-            !lastReply?.text.includes("yes again")
+            (me.cart.items.length === 1 && !me.second
               ? action("Make it two", "make it two") +
                 action("Less spicy", "something less spicy")
               : "")
@@ -1829,6 +2073,15 @@ function drawChat() {
               action("Preview", "preview")
             : action("Spicy under ₹300", "Spicy under ₹300") +
               action("Vegetarian lunch", "Veg lunch") +
+              (!chat.length
+                ? action("Dinner in 25 min", "Find dinner in 25 minutes") +
+                  action("Jain-friendly", "Something Jain-friendly") +
+                  action("Two meals under ₹500", "Two meals under ₹500") +
+                  action(
+                    "Mujhe spicy biryani chahiye",
+                    "Mujhe spicy biryani chahiye",
+                  )
+                : "") +
               (me.usual
                 ? action(
                     "My usual from " + esc(me.usual.restaurant),
@@ -1882,7 +2135,14 @@ async function send(text) {
       for (const line of lines) {
         const msg = JSON.parse(line);
         if (msg.tool)
-          response.tools.push({ name: msg.tool, summary: msg.summary || "" });
+          response.tools.push({
+            ...msg,
+            name: msg.tool,
+            summary: msg.summary || "",
+          });
+        if (msg.offline && $("modeLabel"))
+          $("modeLabel").textContent =
+            "Offline mode · Local ordering assistant";
         if (msg.picks)
           Object.assign(response, {
             picks: msg.picks,
@@ -1896,27 +2156,28 @@ async function send(text) {
     await sync();
     watchOrders();
     chatConfirm = me.cart.items.length > 0 && response.approval;
-    if (replyAudio && window.speechSynthesis)
-      speechSynthesis.speak(
-        new SpeechSynthesisUtterance(
-          response.text +
-            " " +
-            (response.picks || [])
-              .map(
-                (p, i) =>
-                  i +
-                  1 +
-                  ". " +
-                  p.name +
-                  ", " +
-                  p.portions * p.price +
-                  " rupees, " +
-                  p.eta_minutes +
-                  " minutes.",
-              )
-              .join(" "),
-        ),
+    if (replyAudio && window.speechSynthesis) {
+      const utterance = new SpeechSynthesisUtterance(
+        response.text +
+          " " +
+          (response.picks || [])
+            .map(
+              (p, i) =>
+                i +
+                1 +
+                ". " +
+                p.name +
+                ", " +
+                p.portions * p.price +
+                " rupees, " +
+                p.eta_minutes +
+                " minutes.",
+            )
+            .join(" "),
       );
+      utterance.lang = store.getItem("speech-language") || "en-IN";
+      speechSynthesis.speak(utterance);
+    }
   } catch (e) {
     response.text = e.message;
     await sync();
@@ -1941,7 +2202,7 @@ function dictate(id) {
   const label = button.getAttribute("aria-label");
   const mic = new Voice();
   recognition = mic;
-  mic.lang = "en-IN";
+  mic.lang = store.getItem("speech-language") || "en-IN";
   mic.interimResults = false;
   button.classList.add("listening");
   button.setAttribute("aria-label", "Stop listening");
@@ -1965,6 +2226,7 @@ function dictate(id) {
     input.value = id === "query" ? text.replace(/[.,!?]+$/, "") : text;
     input.dispatchEvent(new Event("input", { bubbles: true }));
     if (id !== "query") input.focus();
+    else searchNow();
     finish();
   };
   mic.onerror = (event) => {
@@ -2110,7 +2372,9 @@ function hostCart() {
     money(me.cart.total) +
     "</b></div><small>" +
     me.group.added +
-    " portions added by link</small>" +
+    (me.group.added === 1 ? " portion" : " portions") +
+    " added by link</small>" +
+    groupSummary(me.group) +
     lines(me.cart.items);
 }
 async function beginGroup(rid) {
@@ -2126,7 +2390,7 @@ async function watchGroup() {
   groupTimer = setTimeout(async () => {
     try {
       if (document.hidden || busyChat || pending) return;
-      const old = me.group?.added,
+      const old = me.group?.revision,
         sessionAtStart = token;
       const info = await api("me");
       if (sessionAtStart !== token || pending || busyChat) return;
@@ -2136,12 +2400,21 @@ async function watchGroup() {
         if (current === "host") await groupPanel();
         return;
       }
-      if (old !== info.group.added) {
+      if (old !== info.group.revision) {
         me = info;
         renderHeader();
         chatConfirm = false;
         cartPreview = null;
         if (current === "host") hostCart();
+        if (!current) {
+          const oldLimit = limit;
+          render();
+          if (dishView && oldLimit > limit) {
+            limit = oldLimit;
+            showMeals();
+          }
+          return;
+        }
         if (current === "menu") menuItems();
         if (current === "review" || current === "cart") showCart();
         if (current === "chat") drawChat();
@@ -2154,10 +2427,22 @@ async function watchGroup() {
     }
   }, 5000);
 }
-async function joinOrder(dish_id) {
+let inviteTimer;
+function groupSummary(g) {
+  return `<div class="groupBill">${g.participants.map((m) => `<div class="between">${esc(m.name)} <b>${money(m.subtotal)}</b></div>`).join("")}<div class="between"><strong>Total</strong><strong>${money(g.total)}</strong></div></div>`;
+}
+async function joinOrder(dish_id, quantity, alias, poll = false) {
+  clearTimeout(inviteTimer);
+  const previously = guestMenu;
+  const scroll = $("content")?.scrollTop || 0;
   await ensureSession();
   try {
-    guestMenu = await api("groups/visit", { code: sharedCode, dish_id });
+    guestMenu = await api("groups/visit", {
+      code: sharedCode,
+      dish_id,
+      quantity,
+      alias,
+    });
   } catch (err) {
     if (err.status === 410) {
       leaveInvite();
@@ -2176,11 +2461,17 @@ async function joinOrder(dish_id) {
     throw err;
   }
   const g = guestMenu;
-  if (dish_id && current === "guestMenu") {
-    $("groupCount").textContent = g.count + " portions in the group cart";
-    notify("Added to the host’s cart");
+  if (poll && current !== "guestMenu") return;
+  inviteTimer = setTimeout(() => {
+    if (current === "guestMenu" && !pending)
+      joinOrder(undefined, undefined, undefined, true).catch(fail);
+  }, 6000);
+  if (
+    poll &&
+    g.revision === previously?.revision &&
+    g.total === previously?.total
+  )
     return;
-  }
   panel(
     "guestMenu",
     "Join group order",
@@ -2192,8 +2483,11 @@ async function joinOrder(dish_id) {
       esc(g.city) +
       ' · <span id="groupCount">' +
       g.count +
-      " portions in the group cart</span></p></div>" +
-      '<p class="muted">Each tap adds one portion to the host’s cart. The host can remove items and place the order.</p><button data-act="profile" class="setting">' +
+      (g.count === 1 ? " portion" : " portions") +
+      " in the group cart</span></p></div>" +
+      groupSummary(g) +
+      `<button class="setting" data-act="alias">${icon("pencil")}${esc(g.alias)} · Edit display name</button>` +
+      '<p class="muted">Edit your own portions. Only the host can approve checkout.</p><button data-act="profile" class="setting">' +
       icon("leaf") +
       "Diet and allergens" +
       icon("chevron-right") +
@@ -2218,15 +2512,17 @@ async function joinOrder(dish_id) {
               : "") +
             '</div><div class="product">' +
             photo(d) +
-            '<button class="add" data-act="contribute" data-id="' +
-            d.id +
-            '">' +
-            icon("plus") +
-            "Add</button></div></div>",
+            (g.mine[d.id]
+              ? stepper({ ...d, quantity: g.mine[d.id] })
+                  .replaceAll('data-act="minus"', 'data-act="groupMinus"')
+                  .replaceAll('data-act="plus"', 'data-act="groupPlus"')
+              : `<button class="add" data-act="contribute" data-id="${d.id}">${icon("plus")}Add</button>`) +
+            "</div></div>",
         )
         .join("") || '<p class="muted">No dishes match both profiles.</p>'),
     primary("leave", "Done"),
   );
+  if (dish_id || alias || poll) $("content").scrollTop = scroll;
 }
 function leaveInvite() {
   sharedCode = null;
@@ -2237,6 +2533,50 @@ function leaveInvite() {
 
 async function handle(act, id, b) {
   switch (act) {
+    case "clearCart":
+      if (confirm("Clear the whole cart and close any open invitation?")) {
+        await tool("clear_cart");
+        await sync();
+        cartPreview = null;
+        chatConfirm = false;
+        return showCart();
+      }
+      return;
+    case "memory":
+      return memoryPanel();
+    case "forget":
+      if (
+        token &&
+        confirm("Forget remembered orders and clear chat history?")
+      ) {
+        await api("memory", undefined, "DELETE");
+        chat = [];
+        chatConfirm = false;
+        await sync();
+        memoryPanel();
+      }
+      return;
+    case "stopSpeaking":
+      window.speechSynthesis?.cancel();
+      return;
+    case "home":
+      dishView = false;
+      return reset();
+    case "search":
+      $("query").focus();
+      return;
+    case "recent":
+      $("query").value = id;
+      searchNow();
+      return;
+    case "fastFilter": {
+      const value = { veg: true, price: 198, time: 30, rating: 4.5 }[id];
+      filters[id] = filters[id] === value ? initialFilters()[id] : value;
+      return render();
+    }
+    case "allMeals":
+      dishView = true;
+      return reveal();
     case "places":
     case "meals":
       dishView = act === "meals";
@@ -2283,6 +2623,17 @@ async function handle(act, id, b) {
       return;
     case "leave":
       return leaveInvite();
+    case "alias": {
+      const name = prompt(
+        "Group display name (visible to the group)",
+        guestMenu.alias,
+      );
+      if (name) return joinOrder(undefined, undefined, name);
+      return;
+    }
+    case "groupPlus":
+    case "groupMinus":
+      return joinOrder(id, guestMenu.mine[id] + (act === "groupPlus" ? 1 : -1));
     case "contribute":
       return joinOrder(id);
     case "now":
@@ -2296,6 +2647,7 @@ async function handle(act, id, b) {
         behavior: "smooth",
       });
     case "dish":
+      dishView = true;
       filters.dish = filters.dish === id ? "" : id;
       return reveal();
     case "veg":
@@ -2343,6 +2695,7 @@ async function handle(act, id, b) {
       store.removeItem("browse-as-guest");
       store.removeItem("remember-guest");
       store.removeItem("checkout-id");
+      history.replaceState(null, "", location.pathname + "#login");
       return location.reload();
     case "location":
       return editProfile("", true);
@@ -2434,7 +2787,7 @@ document.addEventListener("click", (e) => {
     $("panel").close();
     return;
   }
-  if (busyChat && !["chat", "sound"].includes(b.dataset.act))
+  if (busyChat && !["chat", "sound", "stopSpeaking"].includes(b.dataset.act))
     return notify("Wait for Genie to finish this request.");
   exclusive(() => handle(b.dataset.act, b.dataset.id, b));
 });
@@ -2443,10 +2796,12 @@ $("panel").addEventListener("click", (e) => {
 });
 $("panel").onclose = () => {
   if (!$("panel").open) {
+    if (!loading) render();
     current = "";
     currentId = "";
     $("notice").hidden = true;
     recognition?.abort();
+    window.speechSynthesis?.cancel();
   }
 };
 $("heroAsk").onsubmit = (e) => {
@@ -2455,13 +2810,61 @@ $("heroAsk").onsubmit = (e) => {
   $("prompt").value = "";
   exclusive(() => send(t));
 };
-$("query").oninput = () => {
+let searchTimeout;
+function recentSearches() {
+  return JSON.parse(store.getItem("recent-" + (me.user_id || "guest")) || "[]");
+}
+function rememberSearch() {
+  const q = $("query").value.trim().slice(0, 90);
+  if (q)
+    store.setItem(
+      "recent-" + (me.user_id || "guest"),
+      JSON.stringify(
+        [q, ...recentSearches().filter((s) => s !== q)].slice(0, 5),
+      ),
+    );
+}
+function hints() {
+  const q = $("query").value.trim().toLowerCase();
+  const items = q
+    ? [
+        ...new Set(
+          results(catalog, filters, q, me.saved).flatMap((r) =>
+            r.matches.map((d) => baseName(d.name)),
+          ),
+        ),
+      ].slice(0, 4)
+    : recentSearches();
+  $("hints").hidden = !items.length || document.activeElement !== $("query");
+  $("hints").innerHTML = items
+    .map(
+      (n) =>
+        `<button data-act="recent" data-id="${esc(n)}">${icon(q ? "search" : "clock")}${esc(n)}</button>`,
+    )
+    .join("");
+}
+function searchNow() {
+  clearTimeout(searchTimeout);
   filters.dish = "";
+  dishView = !!$("query").value.trim();
   render();
+  hints();
   window.scrollTo(0, 0);
+}
+$("query").onfocus = hints;
+$("query").onblur = () => {
+  rememberSearch();
+  setTimeout(() => ($("hints").hidden = true), 180);
+};
+$("query").oninput = () => {
+  clearTimeout(searchTimeout);
+  searchTimeout = setTimeout(searchNow, 160);
 };
 $("query").onkeydown = (e) => {
-  if (e.key === "Enter") $("query").blur();
+  if (e.key === "Enter") {
+    searchNow();
+    $("query").blur();
+  }
 };
 window.addEventListener("keydown", (e) => {
   if (

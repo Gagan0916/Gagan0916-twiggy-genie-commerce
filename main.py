@@ -1,8 +1,20 @@
-import asyncio, json, time, secrets, hashlib, re
+import os, asyncio, json, time, secrets, hashlib, re
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse, JSONResponse
 from pydantic import BaseModel, Field, validate_call, field_validator
-from commerce import Profile, identity, mcp, db, digest, run, tools, add_to_cart
+from commerce import (
+    remember_address,
+    CITIES,
+    Profile,
+    identity,
+    mcp,
+    db,
+    digest,
+    run,
+    tools,
+    add_to_cart,
+)
+from storage import project
 from genie import Genie, usual_order
 from payments import router as payments_router
 from groups import router, active_group
@@ -32,6 +44,25 @@ class ResponseCompression(GZipMiddleware):
 
 
 app.add_middleware(ResponseCompression, minimum_size=1500)
+
+
+from fastapi.exceptions import RequestValidationError
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request, exc):
+    # Do not reflect raw fields such as passwords, invite codes or tokens.
+    return JSONResponse(
+        {"detail": [{"loc": e["loc"], "msg": e["msg"]} for e in exc.errors()]}, 422
+    )
+
+
+def lookup_session(header):
+    with db() as c:
+        return c.execute(
+            'SELECT "user" FROM sessions WHERE token=? AND expires>?',
+            (digest(header[7:]), time.time()),
+        ).fetchone()
 
 
 @app.middleware("http")
@@ -75,12 +106,12 @@ async def auth(req: Request, next_call):
         "/health",
     ]:
         header = req.headers.get("authorization", "")
-        with db() as c:
-            row = c.execute(
-                "SELECT user FROM sessions WHERE token=? AND expires>?",
-                (digest(header.removeprefix("Bearer ")), time.time()),
-            ).fetchone()
-        if not header.startswith("Bearer ") or not row:
+        row = (
+            await asyncio.to_thread(lookup_session, header)
+            if header.startswith("Bearer ")
+            else None
+        )
+        if not row:
             return JSONResponse({"detail": "Sign in again"}, 401)
         identity.set(row[0])
     response = await next_call(req)
@@ -108,6 +139,8 @@ def home():
 
 @app.get("/health")
 def health():
+    with db() as c:
+        c.execute("SELECT 1")
     return {"ok": True}
 
 
@@ -143,27 +176,32 @@ def issue(c, uid):
 
 def create(profile, user=None, guest=False, evaluation=False):
     uid = secrets.token_hex(16)
+    state = dict(
+        profile=profile.model_dump(),
+        cart={},
+        orders={},
+        guest=guest,
+        evaluation=evaluation,
+        saved=[],
+        cart_version=0,
+    )
+    remember_address(state)
     with db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        if user and c.postgres:
+            c.execute("SELECT pg_advisory_xact_lock(hashtext(?))", (user.email,))
         cursor = c.execute(
-            "INSERT OR IGNORE INTO users VALUES(?,?,?,?)",
+            "INSERT INTO users VALUES(?,?,?,?) ON CONFLICT DO NOTHING",
             (
                 uid,
                 user.email.lower() if user else None,
                 hashed(uid, user.password) if user else None,
-                json.dumps(
-                    dict(
-                        profile=profile.model_dump(),
-                        cart={},
-                        orders={},
-                        guest=guest,
-                        evaluation=evaluation,
-                        saved=[],
-                    )
-                ),
+                json.dumps(state),
             ),
         )
         if not cursor.rowcount:
             raise HTTPException(409, "Email already registered")
+        project(c, uid, state)
         return issue(c, uid)
 
 
@@ -224,7 +262,7 @@ def resume_guest(req: Request, response: Response):
     if raw:
         with db() as c:
             row = c.execute(
-                "SELECT state FROM sessions JOIN users ON users.id=sessions.user "
+                'SELECT state FROM sessions JOIN users ON users.id=sessions."user" '
                 "WHERE token=? AND expires>?",
                 (digest(raw), time.time()),
             ).fetchone()
@@ -241,19 +279,21 @@ def register(user: Login, response: Response):
     password = hashed(uid, user.password)
     with db() as c:
         c.execute("BEGIN IMMEDIATE")
-        state = json.loads(
-            c.execute("SELECT state FROM users WHERE id=?", (uid,)).fetchone()[0]
-        )
+        state = c.lock_state(uid)
         if not state.get("guest"):
             raise HTTPException(409, "This session cannot be upgraded.")
         state["guest"] = False
+        if c.postgres:
+            c.execute("SELECT pg_advisory_xact_lock(hashtext(?))", (user.email,))
+        if c.execute("SELECT 1 FROM users WHERE email=?", (user.email,)).fetchone():
+            raise HTTPException(409, "Email already registered.")
         updated = c.execute(
-            "UPDATE OR IGNORE users SET state=?, email=?, password=? WHERE id=?",
+            "UPDATE users SET state=?, email=?, password=? WHERE id=?",
             (json.dumps(state), user.email.strip().lower(), password, uid),
         )
         if not updated.rowcount:
             raise HTTPException(409, "Email already registered. Try signing in.")
-        c.execute("DELETE FROM sessions WHERE user=?", (uid,))
+        c.execute('DELETE FROM sessions WHERE "user"=?', (uid,))
         clear_guest_cookie(response)
         return issue(c, uid)
 
@@ -267,7 +307,45 @@ def me():
         recent.append(
             dict(**order.model_dump(), created=state["orders"][oid]["created"])
         )
+    with db() as c:
+        email = c.execute(
+            "SELECT email FROM users WHERE id=?", (identity.get(),)
+        ).fetchone()[0]
+    remembered = [
+        o
+        for o in recent
+        if o["status"] != "CANCELLED"
+        and o["created"] > state.get("memory_since", 0)
+        and state["profile"].get("memory_enabled", True)
+    ]
+    from statistics import median
+    from commerce import item, dishes
+
+    freq = Counter()
+    for order in remembered:
+        for d in order["items"]:
+            try:
+                line = item(state["profile"], dishes[d["id"]])
+            except (KeyError, ValueError):
+                continue
+            freq[line.name] += d["quantity"]
     return dict(
+        memory=dict(
+            frequent=freq.most_common(5),
+            typical_total=(
+                median([o["total"] for o in remembered]) if remembered else None
+            ),
+        ),
+        user_id=identity.get(),
+        email=email,
+        addresses=state.get("addresses", []),
+        conversation=state.get("conversation", []),
+        offline=not bool(os.getenv("OPENAI_API_KEY")),
+        pending=bool(
+            state.get("pending")
+            and state.get("preview", {}).get("expires_at", 0) > time.time()
+        ),
+        second=state.get("preview", {}).get("asked", False),
         profile=state["profile"],
         group=active_group(state),
         guest=state.get("guest", False),
@@ -310,6 +388,8 @@ def signup(user: Signup):
 
 @app.post("/api/eval/token")
 def token(profile: Profile):
+    if profile.city not in CITIES:
+        raise HTTPException(422, "Use one of the six official cities.")
     return create(profile, evaluation=True)
 
 
@@ -344,7 +424,11 @@ def profile():
 @app.put("/api/profile")
 def update(p: Profile, clear: bool = False):
     def save(s):
+        if s.get("evaluation") and p.city not in CITIES:
+            raise HTTPException(422, "Choose an official evaluation city.")
+        remember_address(s)
         s["profile"] = p.model_dump()
+        remember_address(s)
         if clear:
             s["cart"] = {}
             s.pop("limits", None)
@@ -364,6 +448,33 @@ def update(p: Profile, clear: bool = False):
 
     run(save)
     return p
+
+
+@app.delete("/api/addresses/{index}")
+def forget_address(index: int):
+    def forget(s):
+        if not 0 <= index < len(s.get("addresses", [])):
+            raise HTTPException(404, "Address not found.")
+        entry = s["addresses"].pop(index)
+        if all(s["profile"].get(k) == v for k, v in entry.items()):
+            s["profile"].update(address="", locality="", pin="", lat=None, lng=None)
+            for key in ("options", "preview", "pending"):
+                s.pop(key, None)
+
+    run(forget)
+    return {}
+
+
+@app.delete("/api/memory")
+def forget_memory():
+    def forget(s):
+        s["memory_since"] = time.time()
+        s["profile"].update(spice=None, meal_preference="")
+        for key in ("conversation", "options", "pending", "preview"):
+            s.pop(key, None)
+
+    run(forget)
+    return {}
 
 
 @app.post("/api/tools/{name}")
@@ -386,28 +497,65 @@ locks = WeakValueDictionary()
 
 @app.post("/api/chat")
 async def chat(msg: Message):
+    queue = asyncio.Queue()
+    loop = asyncio.get_running_loop()
     steps = []
-    async with locks.setdefault(identity.get(), asyncio.Lock()):
-        g = Genie(veg_only=msg.veg_only, on_tool=steps.append)
+
+    def emit(step):
+        steps.append(step)
+        loop.call_soon_threadsafe(queue.put_nowait, step)
+
+    g = Genie(veg_only=msg.veg_only, on_tool=emit)
+
+    def answer():
         try:
-            reply = await asyncio.to_thread(g.answer, msg.text)
+            reply = g.answer(msg.text)
         except ValueError as e:
             reply = str(e)
 
+        def save_history(s):
+            s["conversation"] = (
+                s.get("conversation", [])
+                + [
+                    {
+                        "user": msg.text,
+                        "reply": reply,
+                        "picks": g.cards,
+                        "checks": g.checks,
+                        "steps": steps,
+                    }
+                ]
+            )[-20:]
+
+        run(save_history)
+        return reply
+
+    async def work():
+        try:
+            async with locks.setdefault(identity.get(), asyncio.Lock()):
+                return await asyncio.to_thread(answer)
+        finally:
+            queue.put_nowait(None)
+
     async def stream():
-        for step in steps:
+        task = asyncio.create_task(work())
+        while (step := await queue.get()) is not None:
             yield json.dumps(step) + "\n"
+        reply = await task
         yield json.dumps(
             {
                 "picks": g.cards,
                 "checks": g.checks,
                 "approval": g.requires_approval,
+                "second": g.second,
+                "offline": not os.getenv("OPENAI_API_KEY")
+                or g.usage.get("fallback", False),
                 "usage": g.usage,
             }
         ) + "\n"
         for word in reply.split():
             yield json.dumps({"word": word + " "}) + "\n"
-            await asyncio.sleep(0.018)
+            await asyncio.sleep(0.008)
 
     return StreamingResponse(
         stream(), media_type="application/x-ndjson", headers={"X-Accel-Buffering": "no"}
@@ -418,8 +566,8 @@ def order_snapshot(session_digest):
     """A session may expire or be revoked while the event stream is open."""
     with db() as c:
         row = c.execute(
-            "SELECT state FROM users JOIN sessions ON users.id=sessions.user "
-            "WHERE sessions.token=? AND sessions.user=? AND sessions.expires>?",
+            'SELECT state FROM users JOIN sessions ON users.id=sessions."user" '
+            'WHERE sessions.token=? AND sessions."user"=? AND sessions.expires>?',
             (session_digest, identity.get(), time.time()),
         ).fetchone()
     if not row:

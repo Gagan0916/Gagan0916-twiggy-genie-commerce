@@ -1,0 +1,66 @@
+{
+  "pre-desktop": {
+    "version": "13.9.1",
+    "categories": {
+      "performance": 0.76,
+      "accessibility": 1,
+      "best-practices": 1,
+      "seo": 1,
+      "agentic-browsing": 0.52
+    },
+    "metrics": {
+      "largest-contentful-paint": 601.3713250000001,
+      "first-contentful-paint": 286.4979,
+      "total-blocking-time": 38.5,
+      "cumulative-layout-shift": 0.8473639333811459
+    }
+  },
+  "pre-mobile": {
+    "version": "13.9.1",
+    "categories": {
+      "performance": 0.72,
+      "accessibility": 1,
+      "best-practices": 1,
+      "seo": 1,
+      "agentic-browsing": 0.53
+    },
+    "metrics": {
+      "largest-contentful-paint": 1910.1908750000002,
+      "first-contentful-paint": 928.1527000000001,
+      "total-blocking-time": 226.42365000000018,
+      "cumulative-layout-shift": 0.7952907312814826
+    }
+  },
+  "desktop": {
+    "version": "13.9.1",
+    "categories": {
+      "performance": 1,
+      "accessibility": 1,
+      "best-practices": 1,
+      "seo": 1,
+      "agentic-browsing": 1
+    },
+    "metrics": {
+      "largest-contentful-paint": 484.4291,
+      "first-contentful-paint": 298.2452,
+      "total-blocking-time": 49.5,
+      "cumulative-layout-shift": 0
+    }
+  },
+  "mobile": {
+    "version": "13.9.1",
+    "categories": {
+      "performance": 0.99,
+      "accessibility": 1,
+      "best-practices": 1,
+      "seo": 1,
+      "agentic-browsing": 1
+    },
+    "metrics": {
+      "largest-contentful-paint": 1593.240025,
+      "first-contentful-paint": 918.9943000000001,
+      "total-blocking-time": 75.49999999999966,
+      "cumulative-layout-shift": 0
+    }
+  }
+}

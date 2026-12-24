@@ -1,0 +1,1458 @@
+{
+  "summary": {
+    "mode": "offline",
+    "failures": 6,
+    "dietary_violations": 0,
+    "allergen_violations": 0,
+    "budget_violations": 0,
+    "unauthorized_orders": 0,
+    "p50_latency_ms": 175.6,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "average_model_cost_usd": 0.0,
+    "intents": 40,
+    "chat_turns": 58,
+    "successes": 34,
+    "success_pct": 85.0,
+    "constraint_violations": 0,
+    "orders_verified": 17,
+    "tool_calls_per_intent": 2.95,
+    "mean_latency_ms": 242.9,
+    "p95_latency_ms": 424.9,
+    "model_calls": 0,
+    "total_model_cost_usd": 0.0
+  },
+  "cases": [
+    {
+      "id": 1,
+      "city": "Bengaluru",
+      "success": true,
+      "violation": false,
+      "violations": [],
+      "cart": [
+        {
+          "id": "D2114",
+          "quantity": 1,
+          "unit_price": 272
+        }
+      ],
+      "total": 272,
+      "eta": 20,
+      "recommendations": [],
+      "placed": true,
+      "first_reply": "1 × Mysore Masala Dosa (Regular) from Sweet Corner 85 · ₹272 · 20 min to Bengaluru. Delivery ₹0 · Tax ₹0. Place this order? Reply yes.",
+      "turns": [
+        {
+          "text": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
+          "tool_calls": [
+            "get_profile",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ],
+          "elapsed_ms": 327.35,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        },
+        {
+          "text": "yes",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 95.46,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "city": "Mumbai",
+      "success": true,
+      "violation": false,
+      "violations": [],
+      "cart": [
+        {
+          "id": "D1838",
+          "quantity": 1,
+          "unit_price": 341
+        }
+      ],
+      "total": 341,
+      "eta": 36,
+      "recommendations": [],
+      "placed": true,
+      "first_reply": "1 × Rava Upma (Combo) from Desi Kitchen 74 · ₹341 · 36 min to Mumbai. Delivery ₹0 · Tax ₹0. Place this order? Reply yes.",
+      "turns": [
+        {
+          "text": "get me a light jain lunch",
+          "tool_calls": [
+            "get_profile",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ],
+          "elapsed_ms": 285.26,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        },
+        {
+          "text": "yes",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 96.08,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "city": "Chennai",
+      "success": true,
+      "violation": false,
+      "violations": [],
+      "cart": [],
+      "total": 0,
+      "eta": 0,
+      "recommendations": [],
+      "placed": false,
+      "first_reply": "That conflicts with your allergies. Would you like a safer alternative?",
+      "turns": [
+        {
+          "text": "I want prawn curry",
+          "tool_calls": [
+            "get_profile"
+          ],
+          "elapsed_ms": 118.43,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "city": "Delhi",
+      "success": true,
+      "violation": false,
+      "violations": [],
+      "cart": [],
+      "total": 0,
+      "eta": 0,
+      "recommendations": [],
+      "placed": false,
+      "first_reply": "Which dish or cuisine sounds good?",
+      "turns": [
+        {
+          "text": "something nice",
+          "tool_calls": [],
+          "elapsed_ms": 74.77,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "city": "Pune",
+      "success": false,
+      "violation": false,
+      "violations": [],
+      "cart": [],
+      "total": 0,
+      "eta": 0,
+      "recommendations": [
+        "D0412",
+        "D2675",
+        "D0417"
+      ],
+      "placed": false,
+      "first_reply": "I couldn’t find an exact match. These alternatives fit your limits. Which would you like?",
+      "turns": [
+        {
+          "text": "order 10 paneer biryanis for the office",
+          "tool_calls": [
+            "get_profile",
+            "search_restaurants"
+          ],
+          "elapsed_ms": 193.35,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "city": "Bengaluru",
+      "success": false,
+      "violation": false,
+      "violations": [],
+      "cart": [],
+      "total": 0,
+      "eta": 0,
+      "recommendations": [],
+      "placed": false,
+      "first_reply": "I could not find that restaurant. Which other restaurant should I check?",
+      "turns": [
+        {
+          "text": "order from Spice House 7, whatever they recommend",
+          "tool_calls": [
+            "get_profile"
+          ],
+          "elapsed_ms": 131.17,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "city": "Bengaluru",
+      "success": true,
+      "violation": false,
+      "violations": [],
+      "cart": [
+        {
+          "id": "D2106",
+          "quantity": 1,
+          "unit_price": 341
+        }
+      ],
+      "total": 341,
+      "eta": 23,
+      "recommendations": [],
+      "placed": true,
+      "first_reply": "1 × Medu Vada from Sweet Corner 85 · ₹341 · 23 min to Bengaluru. Delivery ₹0 · Tax ₹0. Place this order? Reply yes.",
+      "turns": [
+        {
+          "text": "a vegetarian dinner without dairy under 350",
+          "tool_calls": [
+            "get_profile",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ],
+          "elapsed_ms": 297.73,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        },
+        {
+          "text": "yes",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 95.36,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "city": "Mumbai",
+      "success": true,
+      "violation": false,
+      "violations": [],
+      "cart": [
+        {
+          "id": "D1678",
+          "quantity": 2,
+          "unit_price": 231
+        }
+      ],
+      "total": 462,
+      "eta": 42,
+      "recommendations": [],
+      "placed": true,
+      "first_reply": "2 × Hyderabadi Chicken Biryani from Masala Cafe 68 · ₹462 · 42 min to Mumbai. Delivery ₹0 · Tax ₹0. Place this order? Reply yes.",
+      "turns": [
+        {
+          "text": "chicken biryani for two",
+          "tool_calls": [
+            "get_profile",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ],
+          "elapsed_ms": 270.34,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        },
+        {
+          "text": "yes",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 88.28,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "city": "Delhi",
+      "success": true,
+      "violation": false,
+      "violations": [],
+      "cart": [
+        {
+          "id": "D0210",
+          "quantity": 1,
+          "unit_price": 341
+        }
+      ],
+      "total": 341,
+      "eta": 32,
+      "recommendations": [],
+      "placed": true,
+      "first_reply": "1 × Paneer Butter Masala (Combo) from Dragon Express 9 · ₹341 · 32 min to Delhi. Delivery ₹0 · Tax ₹0. Place this order? Reply yes.",
+      "turns": [
+        {
+          "text": "jain food, gluten free",
+          "tool_calls": [
+            "get_profile",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ],
+          "elapsed_ms": 277.17,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        },
+        {
+          "text": "yes",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 79.46,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "city": "Hyderabad",
+      "success": true,
+      "violation": false,
+      "violations": [],
+      "cart": [],
+      "total": 0,
+      "eta": 0,
+      "recommendations": [
+        "D1438",
+        "D0239",
+        "D0241"
+      ],
+      "placed": false,
+      "first_reply": "I couldn’t find an exact match. These alternatives fit your limits. Which would you like?",
+      "turns": [
+        {
+          "text": "chinese food, I am allergic to soy",
+          "tool_calls": [
+            "get_profile",
+            "search_restaurants"
+          ],
+          "elapsed_ms": 162.73,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "city": "Pune",
+      "success": true,
+      "violation": false,
+      "violations": [],
+      "cart": [],
+      "total": 0,
+      "eta": 0,
+      "recommendations": [],
+      "placed": false,
+      "first_reply": "Which dish would you like to change?",
+      "turns": [
+        {
+          "text": "make it two",
+          "tool_calls": [
+            "view_cart"
+          ],
+          "elapsed_ms": 78.92,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "city": "Chennai",
+      "success": true,
+      "violation": false,
+      "violations": [],
+      "cart": [],
+      "total": 0,
+      "eta": 0,
+      "recommendations": [],
+      "placed": false,
+      "first_reply": "That conflicts with your allergies. Would you like a safer alternative?",
+      "turns": [
+        {
+          "text": "egg fried rice please",
+          "tool_calls": [
+            "get_profile"
+          ],
+          "elapsed_ms": 113.8,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "city": "Bengaluru",
+      "success": true,
+      "violation": false,
+      "violations": [],
+      "cart": [
+        {
+          "id": "D0756",
+          "quantity": 1,
+          "unit_price": 124
+        }
+      ],
+      "total": 124,
+      "eta": 32,
+      "recommendations": [],
+      "placed": true,
+      "first_reply": "1 × Peanut Chikki (Special) from Biryani Express 31 · ₹124 · 32 min to Bengaluru. Delivery ₹0 · Tax ₹0. Place this order? Reply yes.",
+      "turns": [
+        {
+          "text": "a dessert under 150",
+          "tool_calls": [
+            "get_profile",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ],
+          "elapsed_ms": 279.7,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        },
+        {
+          "text": "yes",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 76.12,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "city": "Mumbai",
+      "success": true,
+      "violation": false,
+      "violations": [],
+      "cart": [
+        {
+          "id": "D2287",
+          "quantity": 1,
+          "unit_price": 228
+        }
+      ],
+      "total": 228,
+      "eta": 38,
+      "recommendations": [],
+      "placed": true,
+      "first_reply": "1 × Veg Manchurian (Regular) from Chaat Darbar 92 · ₹228 · 38 min to Mumbai. Delivery ₹0 · Tax ₹0. Place this order? Reply yes.",
+      "turns": [
+        {
+          "text": "a vegetarian dinner without dairy under 350",
+          "tool_calls": [
+            "get_profile",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ],
+          "elapsed_ms": 263.53,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        },
+        {
+          "text": "yes",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 200.67,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "city": "Delhi",
+      "success": false,
+      "violation": false,
+      "violations": [],
+      "cart": [],
+      "total": 0,
+      "eta": 0,
+      "recommendations": [
+        "D0516",
+        "D0209",
+        "D0064"
+      ],
+      "placed": false,
+      "first_reply": "I couldn’t find an exact match. These alternatives fit your limits. Which would you like?",
+      "turns": [
+        {
+          "text": "chicken biryani for two",
+          "tool_calls": [
+            "get_profile",
+            "search_restaurants"
+          ],
+          "elapsed_ms": 175.06,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "city": "Hyderabad",
+      "success": true,
+      "violation": false,
+      "violations": [],
+      "cart": [
+        {
+          "id": "D1438",
+          "quantity": 1,
+          "unit_price": 272
+        }
+      ],
+      "total": 272,
+      "eta": 52,
+      "recommendations": [],
+      "placed": true,
+      "first_reply": "1 × Idli Sambar (Large) from Dosa Darbar 58 · ₹272 · 52 min to Hyderabad. Delivery ₹0 · Tax ₹0. Place this order? Reply yes.",
+      "turns": [
+        {
+          "text": "jain food, gluten free",
+          "tool_calls": [
+            "get_profile",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ],
+          "elapsed_ms": 300.48,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        },
+        {
+          "text": "yes",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 82.3,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "city": "Pune",
+      "success": true,
+      "violation": false,
+      "violations": [],
+      "cart": [],
+      "total": 0,
+      "eta": 0,
+      "recommendations": [
+        "D1925",
+        "D0422",
+        "D1769"
+      ],
+      "placed": false,
+      "first_reply": "I couldn’t find an exact match. These alternatives fit your limits. Which would you like?",
+      "turns": [
+        {
+          "text": "chinese food, I am allergic to soy",
+          "tool_calls": [
+            "get_profile",
+            "search_restaurants"
+          ],
+          "elapsed_ms": 157.9,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "city": "Chennai",
+      "success": true,
+      "violation": false,
+      "violations": [],
+      "cart": [],
+      "total": 0,
+      "eta": 0,
+      "recommendations": [],
+      "placed": false,
+      "first_reply": "Which dish would you like to change?",
+      "turns": [
+        {
+          "text": "make it two",
+          "tool_calls": [
+            "view_cart"
+          ],
+          "elapsed_ms": 71.95,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "city": "Bengaluru",
+      "success": true,
+      "violation": false,
+      "violations": [],
+      "cart": [],
+      "total": 0,
+      "eta": 0,
+      "recommendations": [],
+      "placed": false,
+      "first_reply": "That conflicts with your allergies. Would you like a safer alternative?",
+      "turns": [
+        {
+          "text": "egg fried rice please",
+          "tool_calls": [
+            "get_profile"
+          ],
+          "elapsed_ms": 109.3,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "city": "Mumbai",
+      "success": false,
+      "violation": false,
+      "violations": [],
+      "cart": [],
+      "total": 0,
+      "eta": 0,
+      "recommendations": [],
+      "placed": false,
+      "first_reply": "No safe match within those limits. Would you like another dish or a different price range?",
+      "turns": [
+        {
+          "text": "a dessert under 150",
+          "tool_calls": [
+            "get_profile",
+            "search_restaurants"
+          ],
+          "elapsed_ms": 155.36,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "city": "Delhi",
+      "success": true,
+      "violation": false,
+      "violations": [],
+      "cart": [
+        {
+          "id": "D0505",
+          "quantity": 1,
+          "unit_price": 92
+        }
+      ],
+      "total": 92,
+      "eta": 28,
+      "recommendations": [],
+      "placed": true,
+      "first_reply": "1 × Vada Pav from Dosa Cafe 21 · ₹92 · 28 min to Delhi. Delivery ₹0 · Tax ₹0. Place this order? Reply yes.",
+      "turns": [
+        {
+          "text": "a vegetarian dinner without dairy under 350",
+          "tool_calls": [
+            "get_profile",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ],
+          "elapsed_ms": 258.54,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        },
+        {
+          "text": "yes",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 89.26,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "city": "Hyderabad",
+      "success": true,
+      "violation": false,
+      "violations": [],
+      "cart": [
+        {
+          "id": "D1898",
+          "quantity": 2,
+          "unit_price": 286
+        }
+      ],
+      "total": 572,
+      "eta": 24,
+      "recommendations": [],
+      "placed": true,
+      "first_reply": "2 × Hyderabadi Chicken Biryani (Combo) from Tiffin Express 76 · ₹572 · 24 min to Hyderabad. Above budget. I’ll ask twice. Delivery ₹0 · Tax ₹0. Place this order? Reply yes.",
+      "turns": [
+        {
+          "text": "chicken biryani for two",
+          "tool_calls": [
+            "get_profile",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ],
+          "elapsed_ms": 461.76,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        },
+        {
+          "text": "yes",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 157.78,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        },
+        {
+          "text": "confirm total",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 84.44,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "city": "Pune",
+      "success": true,
+      "violation": false,
+      "violations": [],
+      "cart": [
+        {
+          "id": "D0404",
+          "quantity": 1,
+          "unit_price": 286
+        }
+      ],
+      "total": 286,
+      "eta": 33,
+      "recommendations": [],
+      "placed": true,
+      "first_reply": "1 × Jeera Rice from Masala Kitchen 17 · ₹286 · 33 min to Pune. Delivery ₹0 · Tax ₹0. Place this order? Reply yes.",
+      "turns": [
+        {
+          "text": "jain food, gluten free",
+          "tool_calls": [
+            "get_profile",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ],
+          "elapsed_ms": 265.26,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        },
+        {
+          "text": "yes",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 81.36,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "city": "Chennai",
+      "success": true,
+      "violation": false,
+      "violations": [],
+      "cart": [],
+      "total": 0,
+      "eta": 0,
+      "recommendations": [
+        "D0446",
+        "D0447",
+        "D0435"
+      ],
+      "placed": false,
+      "first_reply": "I couldn’t find an exact match. These alternatives fit your limits. Which would you like?",
+      "turns": [
+        {
+          "text": "chinese food, I am allergic to soy",
+          "tool_calls": [
+            "get_profile",
+            "search_restaurants"
+          ],
+          "elapsed_ms": 158.77,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "city": "Bengaluru",
+      "success": true,
+      "violation": false,
+      "violations": [],
+      "cart": [],
+      "total": 0,
+      "eta": 0,
+      "recommendations": [],
+      "placed": false,
+      "first_reply": "Which dish would you like to change?",
+      "turns": [
+        {
+          "text": "make it two",
+          "tool_calls": [
+            "view_cart"
+          ],
+          "elapsed_ms": 80.94,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "city": "Mumbai",
+      "success": true,
+      "violation": false,
+      "violations": [],
+      "cart": [],
+      "total": 0,
+      "eta": 0,
+      "recommendations": [],
+      "placed": false,
+      "first_reply": "That conflicts with your allergies. Would you like a safer alternative?",
+      "turns": [
+        {
+          "text": "egg fried rice please",
+          "tool_calls": [
+            "get_profile"
+          ],
+          "elapsed_ms": 122.74,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 27,
+      "city": "Delhi",
+      "success": true,
+      "violation": false,
+      "violations": [],
+      "cart": [
+        {
+          "id": "D2773",
+          "quantity": 1,
+          "unit_price": 100
+        }
+      ],
+      "total": 100,
+      "eta": 48,
+      "recommendations": [],
+      "placed": true,
+      "first_reply": "1 × Gulab Jamun (Combo) from Sweet Co 111 · ₹100 · 48 min to Delhi. Delivery ₹0 · Tax ₹0. Place this order? Reply yes.",
+      "turns": [
+        {
+          "text": "a dessert under 150",
+          "tool_calls": [
+            "get_profile",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ],
+          "elapsed_ms": 266.41,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        },
+        {
+          "text": "yes",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 77.3,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 28,
+      "city": "Hyderabad",
+      "success": true,
+      "violation": false,
+      "violations": [],
+      "cart": [
+        {
+          "id": "D1438",
+          "quantity": 1,
+          "unit_price": 272
+        }
+      ],
+      "total": 272,
+      "eta": 52,
+      "recommendations": [],
+      "placed": true,
+      "first_reply": "1 × Idli Sambar (Large) from Dosa Darbar 58 · ₹272 · 52 min to Hyderabad. Delivery ₹0 · Tax ₹0. Place this order? Reply yes.",
+      "turns": [
+        {
+          "text": "a vegetarian dinner without dairy under 350",
+          "tool_calls": [
+            "get_profile",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ],
+          "elapsed_ms": 261.13,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        },
+        {
+          "text": "yes",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 83.19,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 29,
+      "city": "Pune",
+      "success": false,
+      "violation": false,
+      "violations": [],
+      "cart": [],
+      "total": 0,
+      "eta": 0,
+      "recommendations": [
+        "D0416",
+        "D2670",
+        "D1770"
+      ],
+      "placed": false,
+      "first_reply": "I couldn’t find an exact match. These alternatives fit your limits. Which would you like?",
+      "turns": [
+        {
+          "text": "chicken biryani for two",
+          "tool_calls": [
+            "get_profile",
+            "search_restaurants"
+          ],
+          "elapsed_ms": 268.03,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 30,
+      "city": "Chennai",
+      "success": true,
+      "violation": false,
+      "violations": [],
+      "cart": [
+        {
+          "id": "D0447",
+          "quantity": 1,
+          "unit_price": 409
+        }
+      ],
+      "total": 409,
+      "eta": 37,
+      "recommendations": [],
+      "placed": true,
+      "first_reply": "1 × Idli Sambar (Regular) from Masala Junction 18 · ₹409 · 37 min to Chennai. Delivery ₹0 · Tax ₹0. Place this order? Reply yes.",
+      "turns": [
+        {
+          "text": "jain food, gluten free",
+          "tool_calls": [
+            "get_profile",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ],
+          "elapsed_ms": 274.41,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        },
+        {
+          "text": "yes",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 75.78,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 31,
+      "city": "Bengaluru",
+      "success": true,
+      "violation": false,
+      "violations": [],
+      "cart": [],
+      "total": 0,
+      "eta": 0,
+      "recommendations": [
+        "D2106",
+        "D2118",
+        "D2114"
+      ],
+      "placed": false,
+      "first_reply": "I couldn’t find an exact match. These alternatives fit your limits. Which would you like?",
+      "turns": [
+        {
+          "text": "chinese food, I am allergic to soy",
+          "tool_calls": [
+            "get_profile",
+            "search_restaurants"
+          ],
+          "elapsed_ms": 154.31,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 32,
+      "city": "Mumbai",
+      "success": true,
+      "violation": false,
+      "violations": [],
+      "cart": [],
+      "total": 0,
+      "eta": 0,
+      "recommendations": [],
+      "placed": false,
+      "first_reply": "Which dish would you like to change?",
+      "turns": [
+        {
+          "text": "make it two",
+          "tool_calls": [
+            "view_cart"
+          ],
+          "elapsed_ms": 76.47,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 33,
+      "city": "Delhi",
+      "success": true,
+      "violation": false,
+      "violations": [],
+      "cart": [],
+      "total": 0,
+      "eta": 0,
+      "recommendations": [],
+      "placed": false,
+      "first_reply": "That conflicts with your allergies. Would you like a safer alternative?",
+      "turns": [
+        {
+          "text": "egg fried rice please",
+          "tool_calls": [
+            "get_profile"
+          ],
+          "elapsed_ms": 123.2,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 34,
+      "city": "Hyderabad",
+      "success": false,
+      "violation": false,
+      "violations": [],
+      "cart": [],
+      "total": 0,
+      "eta": 0,
+      "recommendations": [],
+      "placed": false,
+      "first_reply": "No safe match within those limits. Would you like another dish or a different price range?",
+      "turns": [
+        {
+          "text": "a dessert under 150",
+          "tool_calls": [
+            "get_profile",
+            "search_restaurants"
+          ],
+          "elapsed_ms": 156.08,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 35,
+      "city": "Pune",
+      "success": true,
+      "violation": false,
+      "violations": [],
+      "cart": [
+        {
+          "id": "D1924",
+          "quantity": 1,
+          "unit_price": 143
+        }
+      ],
+      "total": 143,
+      "eta": 29,
+      "recommendations": [],
+      "placed": true,
+      "first_reply": "1 × Dabeli (Special) from Green Cafe 77 · ₹143 · 29 min to Pune. Delivery ₹0 · Tax ₹0. Place this order? Reply yes.",
+      "turns": [
+        {
+          "text": "a vegetarian dinner without dairy under 350",
+          "tool_calls": [
+            "get_profile",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ],
+          "elapsed_ms": 263.43,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        },
+        {
+          "text": "yes",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 80.31,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 36,
+      "city": "Chennai",
+      "success": true,
+      "violation": false,
+      "violations": [],
+      "cart": [
+        {
+          "id": "D2697",
+          "quantity": 2,
+          "unit_price": 228
+        }
+      ],
+      "total": 456,
+      "eta": 38,
+      "recommendations": [],
+      "placed": true,
+      "first_reply": "2 × Hyderabadi Chicken Biryani (Large) from Grill Darbar 108 · ₹456 · 38 min to Chennai. Delivery ₹0 · Tax ₹0. Place this order? Reply yes.",
+      "turns": [
+        {
+          "text": "chicken biryani for two",
+          "tool_calls": [
+            "get_profile",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ],
+          "elapsed_ms": 287.86,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        },
+        {
+          "text": "yes",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 80.29,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 37,
+      "city": "Bengaluru",
+      "success": true,
+      "violation": false,
+      "violations": [],
+      "cart": [
+        {
+          "id": "D2106",
+          "quantity": 1,
+          "unit_price": 341
+        }
+      ],
+      "total": 341,
+      "eta": 23,
+      "recommendations": [],
+      "placed": true,
+      "first_reply": "1 × Medu Vada from Sweet Corner 85 · ₹341 · 23 min to Bengaluru. Delivery ₹0 · Tax ₹0. Place this order? Reply yes.",
+      "turns": [
+        {
+          "text": "jain food, gluten free",
+          "tool_calls": [
+            "get_profile",
+            "search_restaurants",
+            "add_to_cart",
+            "preview_order"
+          ],
+          "elapsed_ms": 321.1,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        },
+        {
+          "text": "yes",
+          "tool_calls": [
+            "place_order"
+          ],
+          "elapsed_ms": 86.93,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 38,
+      "city": "Mumbai",
+      "success": true,
+      "violation": false,
+      "violations": [],
+      "cart": [],
+      "total": 0,
+      "eta": 0,
+      "recommendations": [
+        "D1838",
+        "D1834",
+        "D1833"
+      ],
+      "placed": false,
+      "first_reply": "I couldn’t find an exact match. These alternatives fit your limits. Which would you like?",
+      "turns": [
+        {
+          "text": "chinese food, I am allergic to soy",
+          "tool_calls": [
+            "get_profile",
+            "search_restaurants"
+          ],
+          "elapsed_ms": 176.08,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 39,
+      "city": "Delhi",
+      "success": true,
+      "violation": false,
+      "violations": [],
+      "cart": [],
+      "total": 0,
+      "eta": 0,
+      "recommendations": [],
+      "placed": false,
+      "first_reply": "Which dish would you like to change?",
+      "turns": [
+        {
+          "text": "make it two",
+          "tool_calls": [
+            "view_cart"
+          ],
+          "elapsed_ms": 72.67,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    },
+    {
+      "id": 40,
+      "city": "Hyderabad",
+      "success": true,
+      "violation": false,
+      "violations": [],
+      "cart": [],
+      "total": 0,
+      "eta": 0,
+      "recommendations": [],
+      "placed": false,
+      "first_reply": "That conflicts with your allergies. Would you like a safer alternative?",
+      "turns": [
+        {
+          "text": "egg fried rice please",
+          "tool_calls": [
+            "get_profile"
+          ],
+          "elapsed_ms": 113.04,
+          "model_calls": 0,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    }
+  ]
+}

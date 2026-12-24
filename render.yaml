@@ -4,3 +4,12 @@ services:
     runtime: docker
     plan: free
     healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: CHECKOUT_MODE
+        value: demo
+      - key: DATABASE_URL
+        sync: false
+      - key: DB_POOL_SIZE
+        value: "6"
