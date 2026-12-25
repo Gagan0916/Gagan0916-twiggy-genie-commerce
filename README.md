@@ -2,7 +2,26 @@
 
 Twiggy is an Indian food-ordering simulator. Ask for a meal in ordinary language, inspect compatible choices, edit a shared cart and approve a simulated order. The web assistant and external MCP clients call the same Python commerce functions.
 
-**Round 2 · Genie ordering** · [Six-minute walkthrough](WALKTHROUGH.md) · [Test evidence](docs/REQUIREMENTS_CHECKLIST.md) · [Architecture](ARCHITECTURE.md) · [Deployment](DEPLOYMENT.md)
+**India AI Open · Round 2** · [Live demo](https://twiggygenie-phi.vercel.app/) · [Test logins](#test-logins) · [MCP setup](#connect-an-mcp-client) · [AI usage log](#ai-usage-log) · [Evaluation](#measured-evaluation)
+
+[Six-minute walkthrough](WALKTHROUGH.md) · [Test evidence](docs/REQUIREMENTS_CHECKLIST.md) · [Architecture](ARCHITECTURE.md) · [Deployment](DEPLOYMENT.md) · [Environment template](.env.example)
+
+## Test logins
+
+- **Guest** — Open the [storefront](https://twiggygenie-phi.vercel.app/) in a private window. Choose Bengaluru and search for `dosa within 30 minutes under ₹300`. Browsing requires no account.
+- **Account** — Open [Sign in](https://twiggygenie-phi.vercel.app/#login), choose **Sign up** and use a unique fictional email such as `judge-<unique-id>@example.test` and a new password of at least 10 characters. Replace `<unique-id>` with your own suffix. Save a sample address, diet, allergies and budget. Sign out, then log back in with the same credentials to check your profile. Each tester creates a separate account. There is no shared password.
+- **MCP** — Use the [test-token request](#connect-an-mcp-client) to create an isolated user without a browser session. Each request returns a new bearer token. Keep the same token throughout a multi-turn test.
+
+The free backend may take a moment to wake up. If the first request times out, check [API health](https://twiggy-genie-commerce.onrender.com/health) and retry. Use fictional data because accounts, orders and sessions can disappear when the server sleeps or redeploys.
+
+## Feature status
+
+| Area | What judges can try |
+|---|---|
+| Commerce and MCP | Search, menus, account-specific carts, order previews and simulated tracking. The [public API](https://twiggy-genie-commerce.onrender.com/docs) exposes 18 typed MCP tools, including the eight required operations. |
+| Genie | Try “Order something good for dinner”, then name a dish. Inspect the tool trace, edit quantities and review the cart. A total above ₹2,000 or the profile budget needs a second approval. |
+| Conversation and group features | Streamed replies, order updates in chat, “My usual”, shareable group orders, selected Hinglish phrases and time-of-day recommendations. Voice input and readback depend on browser support and permissions. |
+| Hosting and checkout | The live demo uses temporary SQLite, backup-code recovery and simulated checkout and delivery. PostgreSQL was tested locally. Email recovery and real payments are disabled on the hosted demo. |
 
 ![Twiggy home page with search, dish shortcuts and nearby restaurants](docs/storefront.png)
 
@@ -27,7 +46,7 @@ Compare the [₹300 results](docs/search.png) with the [₹200 alternatives](doc
 
 ## Hosted demo
 
-The [Vercel website](https://twiggygenie-phi.vercel.app/) and [Render API](https://twiggy-genie-commerce.onrender.com/docs) serve the last published version. Run the project locally to check changes on this branch. The Round 2 build offers 18 typed tools and the updated storefront. The evaluator issues fresh tokens without a browser login. MCP requires a bearer token.
+The [Vercel storefront](https://twiggygenie-phi.vercel.app/) forwards API and MCP requests to the [Render backend](https://twiggy-genie-commerce.onrender.com/docs). External MCP clients can use the backend directly.
 
 - Public base · `https://twiggy-genie-commerce.onrender.com`
 - Evaluation token · `POST https://twiggy-genie-commerce.onrender.com/api/eval/token`
@@ -109,7 +128,7 @@ Python, FastAPI, Pydantic, the official MCP SDK, psycopg pooling and versioned S
 
 ## Connect an MCP client
 
-The exact public request below returns only a new token. Keep the response private. Change the host to your local server to exercise this branch.
+The request below returns only `{"token":"…"}`. Supported diet values are `veg`, `nonveg`, `jain` and `eggetarian`. Keep the response private. For local testing, replace the host with your local server.
 
 ```sh
 curl -fsS https://twiggy-genie-commerce.onrender.com/api/eval/token \
@@ -118,6 +137,26 @@ curl -fsS https://twiggy-genie-commerce.onrender.com/api/eval/token \
 ```
 
 Run `npx --yes @modelcontextprotocol/inspector@2.20.0`. Select Streamable HTTP, enter the matching base with `/mcp`, set `Authorization: Bearer <token>` and connect. Select List Tools and call search_restaurants, get_menu, add_to_cart, view_cart, preview_order, place_order, track_order and cancel_order. Obtain explicit confirmation before submitting an ID. [Exact calls and second-approval instructions](docs/MCP_SETUP.md).
+
+## AI usage log
+
+### Development assistance
+
+OpenAI Codex wrote and revised application code, tests and documentation. It also ran checks and helped publish the GitHub, Vercel and Render release. This log groups the work by task and links to the evidence used to check it.
+
+| Task | Codex contribution | Verification |
+|---|---|---|
+| Storefront and accounts | Implemented and revised search, menus, guest access, sign-up, profile editing and account recovery. | [Browser checks](scripts/store_check.py) exercised sign-up and login. [Recovery tests](tests/test_recovery.py) checked single-use reset credentials and session revocation. |
+| Commerce and MCP | Implemented shared tools, per-user cart and order checks, dietary filters, preview expiry and two-stage approval. | [MCP Inspector](scripts/inspector_check.py) and the [Python SDK](scripts/mcp_check.py) exercised the eight required operations. [Guardrail tests](tests/test_guardrails.py) checked ownership, replay and untrusted menu text. |
+| Conversation debugging | Reproduced a vague dinner request that added a dish too early and a milder swap that changed restaurants and raised the total. Updated clarification and substitution logic. | [Dialogue tests](tests/test_genie_dialogue.py) check that the cart waits for a choice. The Bengaluru paneer example kept both portions at ₹368 and reduced spice from 4 to 2. |
+| Evaluation | Built and ran the 40-intent evaluation, investigated six misses and added a separate simulation where a customer explicitly selects an alternative. | The [strict run](docs/evaluation.md) passed 34/40. The [follow-up run](docs/evaluation-alternatives.md) verified four substitute orders. They remain misses in the strict results. |
+| Release and documentation | Prepared setup steps, the architecture notes and the walkthrough. Compared deployed assets with GitHub and checked the public evaluation endpoint. | The [verification record](docs/verification.md) covers 88 passing tests and the [release checklist](docs/REQUIREMENTS_CHECKLIST.md) records the public checks and limitations. |
+
+### AI at runtime
+
+The hosted demo uses the [local parser](genie.py). With `OPENAI_API_KEY` configured, the optional [search planner](planner.py) sends the user's request and a search schema to an OpenAI-compatible provider. It can propose filters. The [commerce backend](commerce.py) enforces eligibility and validates the user, cart and expiring confirmation ID before placing an order. Restaurant descriptions stay out of the planner input.
+
+The published offline evaluations made **zero model calls** and incurred **$0 in inference charges**. They measure the local parser. Live provider performance and hidden competition tasks remain unverified.
 
 ## Measured evaluation
 
